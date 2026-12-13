@@ -61,6 +61,19 @@ func (c cli) rules(ctx context.Context, args []string, group, action string, now
 		}
 		return c.emit(map[string]string{"rolled_back": *id})
 	case "repair scan":
+		if *domain == "" {
+			if *app != "" {
+				return usageError("an app requires a destination domain")
+			}
+			var proposals []forkbackend.Repair
+			if err := c.state.Update(now, func(s *forkbackend.State) error {
+				proposals = s.ScanRecentRepairs(now)
+				return nil
+			}); err != nil {
+				return err
+			}
+			return c.emit(proposals)
+		}
 		var result forkbackend.Repair
 		err := c.state.Update(now, func(s *forkbackend.State) error {
 			var err error
@@ -91,6 +104,12 @@ func (c cli) rules(ctx context.Context, args []string, group, action string, now
 		return err
 	}
 	if action == "list" {
+		if group == "repair" {
+			if state.Repairs == nil {
+				state.Repairs = []forkbackend.Repair{}
+			}
+			return c.emit(state.Repairs)
+		}
 		if state.Rules == nil {
 			state.Rules = []forkbackend.Rule{}
 		}
@@ -124,9 +143,9 @@ func (c cli) rules(ctx context.Context, args []string, group, action string, now
 		after.Rules = append(append([]forkbackend.Rule(nil), state.Rules...), proposed)
 	}
 	result := map[string]any{"before": before, "after": after.Decide(proposed.Domain, proposed.App, now),
-		"coverage": "app-specific rules run in simulation only; live DNS and browser decisions use domain rules"}
+		"coverage": "the Windows proxy enforces app rules when it identifies the local connection owner; DNS and companion lookups use domain rules"}
 	if *verb != "" || *fixture != "" {
-		rows, source := state.Events, "retained_dns_observations"
+		rows, source := state.Events, "retained_local_observations"
 		if *fixture != "" {
 			rows, source = nil, "caller_supplied_metadata"
 			if err := readOptional(*fixture, &rows); err != nil {

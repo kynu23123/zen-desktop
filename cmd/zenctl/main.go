@@ -25,14 +25,15 @@ Commands:
   status | dashboard | security check  [-dns 127.0.0.1:53] [-proxy 127.0.0.1:8079] [-ca public-ca.pem]
   config get | config set              [-retention-hours 0..168]
   dns serve                            -upstream IP:PORT [-listen 127.0.0.1:53]
-  proxy serve                          -allow-https-interception -ca-out FILE (-easylist | -list FILE) [-port 8079] [-exclude DOMAIN]
+  proxy serve                          -allow-https-interception -ca-out FILE [-easylist] [-easyprivacy] [-youtube-prerolls] [-record-metadata] [-list FILE] [-port 8079] [-exclude DOMAIN]
   connections list | connections watch [-history] [-hosting prefixes.json] [-interval 2s]
   privacy scores                       [-catalog trackers.json] [-events sanitized.json]
   rules list
   rules preview                        -domain DOMAIN [-app ID] [-action block|allow] [-subdomains] [-events sanitized.json]
   rules apply                          -domain DOMAIN [-app ID] -action block|allow [-subdomains] -approve
   rules rollback                       -id ID -approve
-  repair scan                          -domain DOMAIN [-app ID]
+  repair scan                          [-domain DOMAIN [-app ID]]
+  repair list
   repair apply                         -id ID -approve
   telemetry preview
   telemetry apply | telemetry restore  -approve TOKEN
@@ -124,7 +125,7 @@ func (c cli) dispatch(ctx context.Context, args []string) error {
 		return c.connections(ctx, args, action)
 	case "privacy scores":
 		return c.scores(args, now)
-	case "rules list", "rules preview", "rules apply", "rules rollback", "repair scan", "repair apply", "assistant explain":
+	case "rules list", "rules preview", "rules apply", "rules rollback", "repair scan", "repair list", "repair apply", "assistant explain":
 		return c.rules(ctx, args, group, action, now)
 	case "telemetry preview", "telemetry apply", "telemetry restore":
 		return c.telemetry(args, action, now)
@@ -138,7 +139,7 @@ func (c cli) dispatch(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.emit(map[string]any{"scope": "completed DNS upstream TCP exchanges, including DNS framing; application transfer and avoided bytes are unknown", "rows": forkbackend.Bandwidth(state.Events)})
+		return c.emit(map[string]any{"scope": "actual_bytes covers completed DNS TCP messages with framing; proxy_response_body_bytes counts bytes written to the proxy client without headers or TLS overhead; avoided bytes are unknown", "rows": forkbackend.Bandwidth(state.Events)})
 	default:
 		return usageError("unknown command; run zenctl help")
 	}

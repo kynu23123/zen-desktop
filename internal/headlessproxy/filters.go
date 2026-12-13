@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	easyListURL = "https://easylist.to/easylist/easylist.txt"
 	maxListSize = 16 << 20
 )
 
@@ -27,25 +26,17 @@ func loadFilter(ctx context.Context, engine *asset.Engine, options Options) (*fi
 	if err != nil {
 		return nil, err
 	}
-	if options.EasyList {
-		client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("EasyList redirect refused")
-		}}
-		defer client.CloseIdleConnections()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, easyListURL, nil)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, fmt.Errorf("download EasyList text: %w", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("EasyList download returned HTTP %d", resp.StatusCode)
-		}
-		if err := addList(f, resp.Body, "EasyList"); err != nil {
-			return nil, err
+	for _, list := range []struct {
+		enabled   bool
+		name, url string
+	}{
+		{options.EasyList, "EasyList", "https://easylist.to/easylist/easylist.txt"},
+		{options.EasyPrivacy, "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt"},
+	} {
+		if list.enabled {
+			if err := fetchList(ctx, f, list.name, list.url); err != nil {
+				return nil, err
+			}
 		}
 	}
 	for i, path := range options.Lists {
@@ -72,6 +63,25 @@ func loadFilter(ctx context.Context, engine *asset.Engine, options Options) (*fi
 	}
 	f.Finalize()
 	return f, nil
+}
+
+func fetchList(ctx context.Context, f *filter.Filter, name, address string) error {
+	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("filter list redirect refused") }}
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("download %s text: %w", name, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s download returned HTTP %d", name, resp.StatusCode)
+	}
+	return addList(f, resp.Body, name)
 }
 
 func addList(f *filter.Filter, input io.Reader, label string) error {

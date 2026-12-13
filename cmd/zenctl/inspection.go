@@ -75,9 +75,6 @@ func (c cli) connections(ctx context.Context, args []string, action string) erro
 	if *interval < 500*time.Millisecond || *interval > time.Hour {
 		return usageError("interval must be between 500ms and 1h")
 	}
-	if *history && *hosting != "" {
-		return usageError("offline hosting enrichment applies only to observed TCP peers")
-	}
 	var records []forkbackend.HostingRecord
 	if err := readOptional(*hosting, &records); err != nil {
 		return err
@@ -92,11 +89,20 @@ func (c cli) connections(ctx context.Context, args []string, action string) erro
 			if err != nil {
 				return err
 			}
-			if state.Events == nil {
-				state.Events = []forkbackend.Event{}
+			type row struct {
+				forkbackend.Event
+				Hosting *forkbackend.HostingRecord `json:"inferred_network,omitempty"`
 			}
-			return c.emit(map[string]any{"source": "dns_history", "at": now, "events": state.Events,
-				"address_meaning": "DNS answer hints only; no connection or process inferred"})
+			rows := make([]row, 0, len(state.Events))
+			for _, event := range state.Events {
+				entry := row{Event: event}
+				if event.Peer != nil {
+					entry.Hosting = forkbackend.InferHosting(event.Peer.Addr(), records)
+				}
+				rows = append(rows, entry)
+			}
+			return c.emit(map[string]any{"source": "local_observations", "at": now, "events": rows,
+				"address_meaning": "actual_peer is the proxy upstream socket endpoint; DNS answers are hints only; network ownership and region are inferences"})
 		}
 		endpoints, err := tcpSnapshot()
 		if err != nil {
@@ -142,7 +148,13 @@ func (c cli) scores(args []string, now time.Time) error {
 		return err
 	}
 	var events []forkbackend.Event
-	source := "local_dns_history"
+	catalogSource := "starter_catalog"
+	if *catalogPath == "" {
+		catalog = forkbackend.StarterTrackerCatalog()
+	} else {
+		catalogSource = "caller_supplied_catalog"
+	}
+	source := "local_observations"
 	if *eventsPath != "" {
 		if err := readOptional(*eventsPath, &events); err != nil {
 			return err
@@ -159,5 +171,5 @@ func (c cli) scores(args []string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return c.emit(map[string]any{"source": source, "scores": scores, "method": "100 minus 10 per distinct observed known tracker domain, floored at 0. Unknown domains are unclassified and no app score is assigned without attributed tracker evidence."})
+	return c.emit(map[string]any{"source": source, "catalog": catalogSource, "scores": scores, "method": "100 minus 10 per distinct observed known tracker domain, floored at 0. Unknown domains are unclassified and no app score is assigned without attributed tracker evidence."})
 }

@@ -16,9 +16,10 @@ type Rule struct {
 }
 
 type Decision struct {
-	Action string `json:"action"`
-	Reason string `json:"reason"`
-	RuleID string `json:"rule_id,omitempty"`
+	Action    string `json:"action"`
+	Reason    string `json:"reason"`
+	RuleID    string `json:"rule_id,omitempty"`
+	Temporary bool   `json:"temporary,omitempty"`
 }
 
 func NewRule(action, domain, app string, subdomains bool) (Rule, error) {
@@ -69,7 +70,7 @@ func (s State) Decide(domain, app string, now time.Time) Decision {
 	}
 	for _, r := range s.Repairs {
 		if r.Approved && now.Before(r.Expires) && r.Domain == domain && r.App == app && r.BlockRuleID == result.RuleID {
-			return Decision{Action: "allow", Reason: "approved temporary repair for this exact destination", RuleID: r.ID}
+			return Decision{Action: "allow", Reason: "approved temporary repair for this exact destination", RuleID: r.ID, Temporary: true}
 		}
 	}
 	return result
@@ -154,9 +155,14 @@ func (s *State) ScanRepair(domain, app string, now time.Time) (Repair, error) {
 		return Repair{}, errors.New("destination has no active block")
 	}
 	for _, e := range s.Events {
-		if e.Source != "dns" || e.Domain != domain || e.App != app || e.Outcome != "blocked" || e.RuleID != rule.RuleID ||
+		if (e.Source != "dns" && e.Source != "proxy") || e.Domain != domain || e.App != app || e.Outcome != "blocked" || e.RuleID != rule.RuleID ||
 			e.At.Before(now.Add(-5*time.Minute)) || e.At.After(now) {
 			continue
+		}
+		for _, pending := range s.Repairs {
+			if !pending.Approved && now.Before(pending.Expires) && pending.Domain == domain && pending.App == app && pending.BlockRuleID == rule.RuleID {
+				return pending, nil
+			}
 		}
 		if len(s.Repairs) >= 64 {
 			return Repair{}, errors.New("repair queue is full")
@@ -167,6 +173,29 @@ func (s *State) ScanRepair(domain, app string, now time.Time) (Repair, error) {
 		return r, nil
 	}
 	return Repair{}, errors.New("no matching block observed in the last five minutes")
+}
+
+// ScanRecentRepairs proposes repairs only for observed user navigation blocked by an active local proxy rule.
+func (s *State) ScanRecentRepairs(now time.Time) []Repair {
+	result := make([]Repair, 0, 5)
+	seen := make(map[[2]string]bool)
+	for i := len(s.Events) - 1; i >= 0 && len(result) < 5; i-- {
+		e := s.Events[i]
+		if e.Source != "proxy" || e.Outcome != "blocked" || !e.UserNavigation || e.RuleID == "" ||
+			e.At.Before(now.Add(-5*time.Minute)) || e.At.After(now) ||
+			s.Decide(e.Domain, e.App, now).RuleID != e.RuleID {
+			continue
+		}
+		key := [2]string{e.Domain, e.App}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if repair, err := s.ScanRepair(e.Domain, e.App, now); err == nil {
+			result = append(result, repair)
+		}
+	}
+	return result
 }
 
 func (s *State) ApproveRepair(id string, now time.Time) (Repair, error) {

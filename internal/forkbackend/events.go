@@ -10,14 +10,16 @@ import (
 )
 
 type Event struct {
-	At          time.Time    `json:"at"`
-	Source      string       `json:"source"`
-	App         string       `json:"app,omitempty"`
-	Domain      string       `json:"domain,omitempty"`
-	Outcome     string       `json:"outcome"`
-	RuleID      string       `json:"rule_id,omitempty"`
-	DNSAnswers  []netip.Addr `json:"dns_answers,omitempty"`
-	ActualBytes *uint64      `json:"actual_bytes,omitempty"`
+	At             time.Time       `json:"at"`
+	Source         string          `json:"source"`
+	App            string          `json:"app,omitempty"`
+	Domain         string          `json:"domain,omitempty"`
+	Outcome        string          `json:"outcome"`
+	RuleID         string          `json:"rule_id,omitempty"`
+	UserNavigation bool            `json:"user_navigation,omitempty"`
+	DNSAnswers     []netip.Addr    `json:"dns_answers,omitempty"`
+	Peer           *netip.AddrPort `json:"actual_peer,omitempty"`
+	ActualBytes    *uint64         `json:"actual_bytes,omitempty"`
 }
 
 type Tracker struct {
@@ -101,12 +103,15 @@ func Scores(events []Event, catalog []Tracker) ([]Score, error) {
 }
 
 type BandwidthRow struct {
-	App                   string  `json:"app,omitempty"`
-	Domain                string  `json:"domain"`
-	ActualBytes           *uint64 `json:"actual_bytes"`
-	MeasuredExchanges     int     `json:"measured_exchanges"`
-	BlockedQueries        int     `json:"blocked_queries"`
-	EstimatedBlockedBytes *uint64 `json:"estimated_blocked_bytes"`
+	App                    string  `json:"app,omitempty"`
+	Domain                 string  `json:"domain"`
+	ActualBytes            *uint64 `json:"actual_bytes"`
+	MeasuredExchanges      int     `json:"measured_exchanges"`
+	BlockedQueries         int     `json:"blocked_queries"`
+	ProxyResponseBodyBytes *uint64 `json:"proxy_response_body_bytes"`
+	ProxyMeasuredResponses int     `json:"proxy_measured_responses"`
+	BlockedProxyRequests   int     `json:"blocked_proxy_requests"`
+	EstimatedBlockedBytes  *uint64 `json:"estimated_blocked_bytes"`
 }
 
 func Bandwidth(events []Event) []BandwidthRow {
@@ -117,7 +122,19 @@ func Bandwidth(events []Event) []BandwidthRow {
 		row := totals[k]
 		row.App, row.Domain = e.App, e.Domain
 		if e.Outcome == "blocked" {
-			row.BlockedQueries++
+			switch e.Source {
+			case "dns":
+				row.BlockedQueries++
+			case "proxy":
+				row.BlockedProxyRequests++
+			}
+		}
+		if e.Source == "proxy" && e.Outcome == "forwarded" && e.ActualBytes != nil {
+			if row.ProxyResponseBodyBytes == nil {
+				row.ProxyResponseBodyBytes = new(uint64)
+			}
+			*row.ProxyResponseBodyBytes += *e.ActualBytes
+			row.ProxyMeasuredResponses++
 		}
 		if e.ActualBytes != nil && e.Source == "dns" && e.Outcome == "forwarded" {
 			if row.ActualBytes == nil {

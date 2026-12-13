@@ -25,11 +25,12 @@ func NewHandler(engine *Engine) *Handler {
 // assetContentTypes maps the asset paths the handler answers for to their
 // content types; any other path is a 404.
 var assetContentTypes = map[string]string{
-	cosmeticCSSPath: "text/css; charset=utf-8",
-	cssRulePath:     "text/css; charset=utf-8",
-	scriptletsPath:  "application/javascript; charset=utf-8",
-	extendedCSSPath: "application/javascript; charset=utf-8",
-	jsRulePath:      "application/javascript; charset=utf-8",
+	youtubePrerollsPath: "application/javascript; charset=utf-8",
+	cosmeticCSSPath:     "text/css; charset=utf-8",
+	cssRulePath:         "text/css; charset=utf-8",
+	scriptletsPath:      "application/javascript; charset=utf-8",
+	extendedCSSPath:     "application/javascript; charset=utf-8",
+	jsRulePath:          "application/javascript; charset=utf-8",
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +59,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == youtubePrerollsPath && refererURL.Scheme != "https" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	contentType, ok := assetContentTypes[r.URL.Path]
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)

@@ -7,8 +7,8 @@ import (
 	"strconv"
 )
 
-// FindByRequest returns process information for the owner of r's TCP/IPv4
-// source port. On macOS, if the owner is a system service working for an app,
+// FindByRequest returns process information for the owner of r's local TCP/IPv4
+// connection. On macOS, if the owner is a system service working for an app,
 // it returns the app, with the owner in [Info.Via].
 //
 // Only works for local requests. Returns [ErrNotFound] if no process owns the

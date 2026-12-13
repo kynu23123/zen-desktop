@@ -108,7 +108,7 @@ func TestRulePrecedenceAndRepairLifecycle(t *testing.T) {
 func TestAnalyticsDistinguishEvidenceAndUnknownBytes(t *testing.T) {
 	t.Parallel()
 	n := uint64(120)
-	events := []Event{{App: "app.exe", Domain: "x.tracker.example", Outcome: "blocked"},
+	events := []Event{{App: "app.exe", Domain: "x.tracker.example", Source: "dns", Outcome: "blocked"},
 		{App: "app.exe", Domain: "x.tracker.example", Outcome: "forwarded", Source: "dns", ActualBytes: &n},
 		{App: "app.exe", Domain: "unknown.example", Outcome: "blocked"},
 		{Domain: "tracker.example", Outcome: "blocked"}}

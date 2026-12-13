@@ -1,10 +1,6 @@
 package process
 
-import (
-	"unsafe"
-
-	"golang.org/x/sys/windows"
-)
+import "golang.org/x/sys/windows"
 
 //go:generate go run golang.org/x/sys/windows/mkwinsyscall -output zsyscall_windows.go syscall_windows.go
 
@@ -17,16 +13,6 @@ import (
 //sys getLongPathName(shortPath *uint16, longPath *uint16, longPathSize uint32) (requiredSize uint32, err error) = kernel32.GetLongPathNameW
 //sys verQueryValue(block *byte, subBlock *uint16, buffer *unsafe.Pointer, len *uint32) (err error) = version.VerQueryValueW
 
-// https://learn.microsoft.com/en-us/windows/win32/api/tcpmib/ns-tcpmib-mib_tcprow_owner_pid
-type mibTcpRowOwnerPid struct {
-	dwState, dwLocalAddr, dwLocalPort, dwRemoteAddr, dwRemotePort, dwOwningPid uint32
-}
-
-type mibTcpTableOwnerPid struct {
-	DwNumEntries uint32
-	Table        [1]mibTcpRowOwnerPid
-}
-
 // https://learn.microsoft.com/en-us/windows/win32/api/winver/nf-winver-verqueryvaluew#varfileinfotranslation
 type langAndCodePage struct {
 	wLanguage uint16
@@ -36,8 +22,7 @@ type langAndCodePage struct {
 type handle = windows.Handle
 
 const (
-	tcpTableOwnerPidAll            = 5
-	mibTcpTableOwnerPidTableOffset = unsafe.Offsetof(mibTcpTableOwnerPid{}.Table)
+	tcpTableOwnerPidAll = 5
 	// https://learn.microsoft.com/en-us/windows/win32/procthread/process-security-and-access-rights
 	processQueryLimitedInformation = 0x1000
 )

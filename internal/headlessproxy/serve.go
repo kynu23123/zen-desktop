@@ -29,8 +29,12 @@ type Options struct {
 	PublicCAPath         string
 	Lists                []string
 	EasyList             bool
+	EasyPrivacy          bool
+	YouTubePrerolls      bool
 	AdditionalExclusions []string
 	Consent              bool
+	StateStore           *forkbackend.Store
+	RecordMetadata       bool
 }
 
 type Status struct {
@@ -39,6 +43,7 @@ type Status struct {
 	CertificateSHA256            string    `json:"certificate_sha256"`
 	WindowsCertificateThumbprint string    `json:"windows_certificate_thumbprint"`
 	CertificateExpires           time.Time `json:"certificate_expires"`
+	YouTubePrerolls              bool      `json:"youtube_preroll_filter"`
 }
 
 func Serve(ctx context.Context, options Options, ready func(Status) error) error {
@@ -48,8 +53,8 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 	if options.PublicCAPath == "" {
 		return errors.New("a new file path for the session's public certificate is required")
 	}
-	if len(options.Lists) == 0 && !options.EasyList {
-		return errors.New("select -easylist or at least one local -list")
+	if len(options.Lists) == 0 && !options.EasyList && !options.EasyPrivacy && !options.YouTubePrerolls {
+		return errors.New("select at least one filter or feature")
 	}
 	if len(options.Lists) > 8 || len(options.AdditionalExclusions) > 128 {
 		return errors.New("too many local filter files or excluded domains")
@@ -64,7 +69,14 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 	}
 
 	engine := asset.NewCosmeticEngine(constants.LocalEndpointHost)
+	if options.YouTubePrerolls {
+		engine.EnableYouTubePrerolls(constants.LocalEndpointHost)
+	}
 	filter, err := loadFilter(ctx, engine, options)
+	if err != nil {
+		return err
+	}
+	policy, err := newProxyPolicy(filter, options.StateStore, options.RecordMetadata)
 	if err != nil {
 		return err
 	}
@@ -73,8 +85,11 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 		return err
 	}
 	generator := certgen.NewFromCA(ca, "Zen Fork")
-	forward, err := proxy.NewProxy(filter, generator, int(options.Port), nil, constants.LocalEndpointHost, asset.NewHandler(engine), nil, nil,
-		proxy.InspectionPolicy{BypassHost: func(host string) bool { return bypassHost(host, exclusions) }})
+	inspection := proxy.InspectionPolicy{BypassHost: func(host string) bool { return bypassHost(host, exclusions) }}
+	if options.RecordMetadata {
+		inspection.Observe = policy.observe
+	}
+	forward, err := proxy.NewProxy(policy, generator, int(options.Port), nil, constants.LocalEndpointHost, asset.NewHandler(engine), nil, nil, inspection)
 	if err != nil {
 		return err
 	}
@@ -94,12 +109,15 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 	thumbprint := sha1.Sum(ca.Cert.Raw) // Only for exact certificate identification and removal.
 	ctx, cancel := context.WithDeadline(ctx, ca.Cert.NotAfter)
 	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); policy.run(ctx) }()
+	defer func() { cancel(); <-done }()
 	srv := &http.Server{Handler: proxyHandler(addr, exclusions, forward), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		MaxHeaderBytes: 64 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	stop := context.AfterFunc(ctx, func() { srv.Close() })
 	defer stop()
 	if err := ready(Status{Proxy: addr, PAC: "http://" + addr + "/zen.pac", CertificateSHA256: hex.EncodeToString(digest[:]),
-		WindowsCertificateThumbprint: hex.EncodeToString(thumbprint[:]), CertificateExpires: ca.Cert.NotAfter}); err != nil {
+		WindowsCertificateThumbprint: hex.EncodeToString(thumbprint[:]), CertificateExpires: ca.Cert.NotAfter, YouTubePrerolls: options.YouTubePrerolls}); err != nil {
 		return err
 	}
 	err = srv.Serve(ln)

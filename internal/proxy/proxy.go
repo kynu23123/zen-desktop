@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/netip"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -52,6 +53,15 @@ type RouteFunc func(processPath string) routing.Route
 // InspectionPolicy enables the headless proxy's explicit host exclusions.
 type InspectionPolicy struct {
 	BypassHost func(string) bool
+	Observe    func(ResponseObservation)
+}
+
+// ResponseObservation holds metadata about an inspected exchange with an upstream response.
+type ResponseObservation struct {
+	Host      string
+	Process   process.Info
+	Peer      netip.AddrPort
+	BodyBytes uint64
 }
 
 // Proxy is a forward HTTP/HTTPS proxy that can filter requests.
@@ -292,7 +302,17 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 		roundTripMutex sync.Mutex
 		roundTripDone  bool
 	)
+	var peer netip.AddrPort
 	trace := &httptrace.ClientTrace{
+		GotConn: func(conn httptrace.GotConnInfo) {
+			if p.inspection != nil && p.inspection.Observe != nil && shouldFilter {
+				roundTripMutex.Lock()
+				defer roundTripMutex.Unlock()
+				if !roundTripDone {
+					peer, _ = netip.ParseAddrPort(conn.Conn.RemoteAddr().String())
+				}
+			}
+		},
 		Got1xxResponse: func(code int, header textproto.MIMEHeader) error {
 			roundTripMutex.Lock()
 			defer roundTripMutex.Unlock()
@@ -333,7 +353,10 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 		}
 	}
 
-	writeResp(w, resp)
+	n := writeResp(w, resp)
+	if p.inspection != nil && p.inspection.Observe != nil && shouldFilter {
+		p.inspection.Observe(ResponseObservation{Host: r.URL.Hostname(), Process: processInfo, Peer: peer, BodyBytes: n})
+	}
 }
 
 // proxyConnect proxies the initial CONNECT and subsequent data between the
@@ -522,7 +545,17 @@ func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleCon
 			roundTripMutex sync.Mutex
 			roundTripDone  bool
 		)
+		var peer netip.AddrPort
 		trace := &httptrace.ClientTrace{
+			GotConn: func(conn httptrace.GotConnInfo) {
+				if p.inspection != nil && p.inspection.Observe != nil {
+					roundTripMutex.Lock()
+					defer roundTripMutex.Unlock()
+					if !roundTripDone {
+						peer, _ = netip.ParseAddrPort(conn.Conn.RemoteAddr().String())
+					}
+				}
+			},
 			Got1xxResponse: func(code int, header textproto.MIMEHeader) error {
 				roundTripMutex.Lock()
 				defer roundTripMutex.Unlock()
@@ -566,7 +599,10 @@ func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleCon
 			return
 		}
 
-		writeResp(w, resp)
+		n := writeResp(w, resp)
+		if p.inspection != nil && p.inspection.Observe != nil {
+			p.inspection.Observe(ResponseObservation{Host: req.URL.Hostname(), Process: processInfo, Peer: peer, BodyBytes: n})
+		}
 	})
 }
 
@@ -654,7 +690,8 @@ var copyBufPool = sync.Pool{New: func() any {
 //
 // writeResp closes resp.Body to populate trailers for HTTP/1.1 chunked responses.
 // The caller's deferred Body.Close is still safe (double close is benign for HTTP response bodies).
-func writeResp(w http.ResponseWriter, resp *http.Response) {
+func writeResp(w http.ResponseWriter, resp *http.Response) uint64 {
+	var bytesWritten uint64
 	// Announce trailers before writing the status line so net/http can
 	// emit a proper Trailer header in the chunked response.
 	announcedTrailers := len(resp.Trailer)
@@ -681,7 +718,8 @@ func writeResp(w http.ResponseWriter, resp *http.Response) {
 			dst = &flushWriter{w: w, flush: rc.Flush}
 		}
 		bufp := copyBufPool.Get().(*[]byte)
-		_, err := io.CopyBuffer(dst, resp.Body, *bufp)
+		n, err := io.CopyBuffer(dst, resp.Body, *bufp)
+		bytesWritten = uint64(n)
 		// The buffer is safe to reuse after a failed Write too. The HTTP/2 server encodes DATA
 		// frames on the goroutine that closes streams, so it can't read the buffer once Write
 		// has returned (go.dev/issue/58446).
@@ -707,13 +745,14 @@ func writeResp(w http.ResponseWriter, resp *http.Response) {
 				w.Header().Add(h, vv)
 			}
 		}
-		return
+		return bytesWritten
 	}
 	for h, v := range resp.Trailer {
 		for _, vv := range v {
 			w.Header().Add(http.TrailerPrefix+h, vv)
 		}
 	}
+	return bytesWritten
 }
 
 // linkBidirectionalTunnel copies between a and b in both directions until both end.

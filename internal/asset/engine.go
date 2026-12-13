@@ -26,12 +26,13 @@ const (
 
 // Engine handles rule ingestion, HTML injection, and asset resolution.
 type Engine struct {
-	cosmeticOnly bool
-	scriptlets   *scriptlet.Injector
-	cosmetic     *cosmetic.Injector
-	cssRules     *cssrule.Injector
-	jsRules      *jsrule.Injector
-	extendedCSS  *extendedcss.Injector
+	cosmeticOnly       bool
+	youtubePrerollsURL string
+	scriptlets         *scriptlet.Injector
+	cosmetic           *cosmetic.Injector
+	cssRules           *cssrule.Injector
+	jsRules            *jsrule.Injector
+	extendedCSS        *extendedcss.Injector
 
 	scriptletsURL  string
 	jsRuleURL      string
@@ -127,14 +128,28 @@ func (e *Engine) AddRule(rule string, filterListTrusted bool) (handled bool, err
 // Inject appends asset tags for the matching hostname into HTML responses.
 func (e *Engine) Inject(req *http.Request, res *http.Response) error {
 	if e.cosmeticOnly {
-		if req == nil || req.URL == nil || len(e.cosmetic.GetAsset(req.URL.Hostname())) == 0 {
+		if req == nil || req.URL == nil {
 			return nil
 		}
-		nonce := csp.NewNonce()
-		if err := csp.PatchHeadersBatch(res, []csp.PatchOperation{{Nonce: nonce, Kind: csp.Style, ResourceURL: e.cosmeticCSSURL}}); err != nil {
-			return fmt.Errorf("patch style policy: %w", err)
+		var operations []csp.PatchOperation
+		var tags bytes.Buffer
+		if len(e.cosmetic.GetAsset(req.URL.Hostname())) != 0 {
+			nonce := csp.NewNonce()
+			operations = append(operations, csp.PatchOperation{Nonce: nonce, Kind: csp.Style, ResourceURL: e.cosmeticCSSURL})
+			tags.WriteString(styleTag(e.cosmeticCSSURL, nonce))
 		}
-		return httprewrite.AppendHTMLHeadContents(res, []byte(styleTag(e.cosmeticCSSURL, nonce)))
+		if e.shouldInjectYouTube(req) {
+			nonce := csp.NewNonce()
+			operations = append(operations, csp.PatchOperation{Nonce: nonce, Kind: csp.Script, ResourceURL: e.youtubePrerollsURL})
+			tags.WriteString(scriptTag(e.youtubePrerollsURL, nonce))
+		}
+		if len(operations) == 0 {
+			return nil
+		}
+		if err := csp.PatchHeadersBatch(res, operations); err != nil {
+			return fmt.Errorf("patch asset policy: %w", err)
+		}
+		return httprewrite.AppendHTMLHeadContents(res, tags.Bytes())
 	}
 	scriptletsNonce := csp.NewNonce()
 	jsRuleNonce := csp.NewNonce()
@@ -169,6 +184,12 @@ func (e *Engine) Inject(req *http.Request, res *http.Response) error {
 
 // assetBytes returns the asset content for a hostname and asset path.
 func (e *Engine) assetBytes(hostname, path string) ([]byte, error) {
+	if path == youtubePrerollsPath {
+		if e.youtubePrerollsURL != "" && youtubePageHost(hostname) {
+			return youtubePrerolls, nil
+		}
+		return nil, nil
+	}
 	if e.cosmeticOnly && path != cosmeticCSSPath {
 		return nil, nil
 	}
