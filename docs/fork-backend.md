@@ -1,16 +1,26 @@
 # Zen fork backend
 
-`zenctl` is the Go command-line entry point. It starts independently of Wails and keeps its own state. The upstream entry point had desktop startup, hidden, and certificate removal flags. It had no comparable headless CLI. This fork is based on upstream revision `769b39578a6e21e3c908c5ad8cf71c5c1c98f6ae` and retains the MIT `LICENSE`, `COPYING.md`, and bundled notices.
+`zenctl` starts without Wails. The terminal's full proxy mode and Zen's desktop client share the existing filter builder, list cache, DNS-over-HTTPS resolver, CNAME filtering, rule engines, and per-app routing. Both can enforce the fork's policy and generate metadata when enabled. The fork builds on upstream revision `769b39578a6e21e3c908c5ad8cf71c5c1c98f6ae` and retains the MIT `LICENSE`, `COPYING.md`, and bundled notices.
 
 Build with Go 1.27.3 or a compatible newer Go toolchain. From Windows Command Prompt in the checkout:
 
 ```bat
-go build -o zenctl.exe ./cmd/zenctl
+go build -tags prod -o zenctl.exe ./cmd/zenctl
 zenctl.exe help
 zenctl.exe status
 zenctl.exe dashboard -dns 127.0.0.1:5353
 zenctl.exe config get
 zenctl.exe config set -retention-hours 24
+zenctl.exe profile get
+zenctl.exe profile lists
+zenctl.exe profile set -key dns.server -value quad9
+zenctl.exe profile set -key routing -file routing.json
+zenctl.exe profile set -key backend.record-metadata -value true -approve
+zenctl.exe profile list-add -url https://easylist.to/easylist/fanboy-social.txt -name "Fanboy Social"
+zenctl.exe profile rules-get
+zenctl.exe profile rules-set -file local-rules.txt -approve
+zenctl.exe cert status
+zenctl.exe proxy system-status
 zenctl.exe connections list
 zenctl.exe connections watch -interval 2s
 zenctl.exe connections list -history
@@ -31,6 +41,8 @@ zenctl.exe security check -ca PATH_TO_PUBLIC_CA_PEM
 ```
 
 Substitute IDs and approval strings from the previous JSON results. The commands are examples grouped by task. Apply a block and query the running DNS service before scanning for a repair. Commands emit JSON, and watch outputs one snapshot per line. Exit codes are 0 for success, 1 for operational errors, and 2 for usage errors.
+
+`profile` edits Zen's native settings. The JSON for `routing` has `mode` (`blocklist` or `allowlist`) and `appPaths` (full executable paths). JSON for `proxy.ignored-hosts` and `dns.system-domains` is an array of domains. `profile rules-set` replaces the native trusted rules with one rule per line. Changes take effect the next time protection starts. Restart the desktop client after making terminal profile edits so it reloads the configuration before saving settings. `config` edits the separate versioned observation store. `-state` relocates that store, while `proxy serve -profile FILE` selects a separate native settings file for one run.
 
 ## DNS-only protection
 
@@ -59,8 +71,8 @@ The assistant explains decisions locally with deterministic output. An optional 
 
 The Windows personalization control writes one documented current-user DWORD, `DisableTailoredExperiencesWithDiagnosticData`, under `Software\Policies\Microsoft\Windows\CloudContent`. It controls use of diagnostic data for personalized tips and recommendations. It does not stop diagnostic data collection or modify Defender, Windows Update, or services. Availability depends on Windows edition and policy. Preview reads the setting. Apply requires the preview token, saves the previous value before writing, and Restore requires the saved change's token. Restore refuses to overwrite a differing value that another tool wrote. Registry changes were tested with a fake policy only. See [Microsoft’s policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience#allowtailoredexperienceswithdiagnosticdata).
 
-The dashboard reports whether loopback DNS and proxy setup endpoints respond, selected current-user Windows proxy indications, and the protection coverage. The optional public CA check reports certificate expiry and self-signature status. It does not inspect OS trust stores or private keys. The legacy desktop proxy requires `--allow-https-interception` on each launch where it will be used. It retains upstream request inspection and compatibility fallback behavior and is separate from the backend service. Do not use it alongside another proxy manager without testing the shared Windows proxy settings.
+The dashboard reports whether loopback DNS and proxy setup endpoints respond, selected current-user Windows proxy indications, and certificate expiry and trust for the public certificate. Pass the proxy port from startup JSON when it is dynamic. The desktop client requires `--allow-https-interception` to start its proxy. Its existing origin TLS compatibility behavior remains available there. The terminal runs with strict origin TLS. Both entry points use the same native profile lock to serialize Windows proxy and CA operations.
 
 The updater previously fetched an HTTPS manifest, then verified the downloaded bytes using the manifest's SHA-256. The updater had no independent signed-manifest check or fork-specific trust root. The fork disables that updater even when an upstream installer or linker setting would enable it. The CLI has no update installation path. There is no signed fork release channel.
 
-The headless tests use temporary state, local DNS and TCP sockets, a fake Windows policy, synthetic certificate material, and a companion handler test. No OS trust store, Windows proxy settings, or Windows registry values need to change to run them.
+Tests use temporary state, local DNS and TCP sockets, fakes for Windows policy and PAC changes, synthetic certificates, and a companion handler test. They leave Windows proxy settings and installed trust unchanged.

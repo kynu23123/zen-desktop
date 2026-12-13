@@ -2,6 +2,7 @@ package app
 
 import (
 	"log"
+	"net/url"
 
 	nrule "github.com/irbis-sh/zen-desktop/internal/networkrules/rule"
 	"github.com/irbis-sh/zen-desktop/internal/process"
@@ -56,12 +57,26 @@ func newFilterEvent(kind filterEventKind, method, url, to, referer string, rules
 	return filterEvent{
 		Kind:    kind,
 		Method:  method,
-		URL:     url,
-		To:      to,
-		Referer: referer,
+		URL:     displayURL(url),
+		To:      displayURL(to),
+		Referer: displayURL(referer),
 		Rules:   payloadRules,
 		Process: newProcessPayload(processInfo),
 	}
+}
+
+// The desktop may show the matched path without displaying embedded credentials or query values.
+func displayURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.ForceQuery = false
+	u.Fragment = ""
+	u.RawFragment = ""
+	return u.String()
 }
 
 func newProcessPayload(info process.Info) processPayload {

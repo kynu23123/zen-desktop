@@ -21,22 +21,19 @@
         {{ end }}
 
         <div class="actions">
-          <a id="allowLink" class="btn" onclick="allow()">{{ .L.T "blockPage.allow" }}</a>
+          <form id="allowForm" method="post" action="http://127.0.0.1:{{ .WhitelistPort }}/allow-rule">
+            <input name="token" type="hidden" value="{{ .Token }}" />
+            <input name="returnTo" id="returnTo" type="hidden" />
+            <button class="btn" type="submit">{{ .L.T "blockPage.allow" }}</button>
+          </form>
           <a class="btn secondary" onclick="window.history.back()">{{ .L.T "common.goBack" }}</a>
         </div>
       </div>
     </div>
     <script>
-      document.getElementById('url').textContent = window.location.toString();
-
-      const rule = '{{ .Rule }}';
-      const returnTo = encodeURIComponent(location.href);
-
-      document.getElementById(
-        'allowLink'
-      ).href = `http://127.0.0.1:{{ .WhitelistPort }}/allow-rule?rule=${encodeURIComponent(
-        rule
-      )}&returnTo=${returnTo}`;
+      const address = location.origin + location.pathname + location.search;
+      document.getElementById('url').textContent = location.origin + location.pathname;
+      document.getElementById('returnTo').value = address;
     </script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package forkbackend
+package statefile
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"os"
 )
 
-func tryLock(f *os.File) (bool, error) {
+func TryLock(f *os.File) (bool, error) {
 	err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 	if errors.Is(err, unix.EWOULDBLOCK) {
 		return false, nil
@@ -16,4 +16,4 @@ func tryLock(f *os.File) (bool, error) {
 	return err == nil, err
 }
 
-func replaceFile(from, to string) error { return os.Rename(from, to) }
+func Replace(from, to string) error { return os.Rename(from, to) }

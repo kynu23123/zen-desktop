@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/irbis-sh/zen-desktop/internal/statefile"
 )
 
 const (
@@ -62,7 +64,7 @@ func (s Store) transact(now time.Time, edit func(*State, func() error) (bool, er
 	defer lock.Close()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		acquired, err := tryLock(lock)
+		acquired, err := statefile.TryLock(lock)
 		if err != nil {
 			return fmt.Errorf("lock state: %w", err)
 		}
@@ -164,7 +166,7 @@ func saveState(path string, state State) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("close state: %w", err)
 	}
-	if err := replaceFile(f.Name(), path); err != nil {
+	if err := statefile.Replace(f.Name(), path); err != nil {
 		return fmt.Errorf("replace state: %w", err)
 	}
 	return nil

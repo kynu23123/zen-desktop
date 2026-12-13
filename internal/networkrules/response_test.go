@@ -16,7 +16,7 @@ func TestCreateBlockPageResponse(t *testing.T) {
 	filterList := "Test List"
 	req := newTestRequest(t, "https://ads.example.com/banner", nil)
 
-	res, err := nr.CreateBlockPageResponse(req, []rule.Rule{{RawRule: "||ads.example.com^", FilterName: &filterList}}, 8080)
+	res, err := nr.CreateBlockPageResponse(req, []rule.Rule{{RawRule: "||ads.example.com^", FilterName: &filterList}}, 8080, "approval-fixture")
 	if err != nil {
 		t.Fatalf("create block page response: %v", err)
 	}

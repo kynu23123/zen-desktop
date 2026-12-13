@@ -19,7 +19,7 @@ import (
 func TestRenderPacLocalEndpointWinsOverExclusions(t *testing.T) {
 	t.Parallel()
 
-	pac := string(renderPac(1234, []string{"irbis.sh"}))
+	pac := string(RenderPAC(1234, []string{"irbis.sh"}, true))
 
 	carveOutRe := regexp.MustCompile(
 		fmt.Sprintf(`if \(host == "%s"\)\s*\{\s*return "PROXY 127\.0\.0\.1:1234";\s*\}`,

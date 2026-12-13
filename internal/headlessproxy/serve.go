@@ -6,27 +6,33 @@ import (
 	"crypto/sha1" // The Windows certificate store uses SHA-1 as a lookup identifier.
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/irbis-sh/zen-desktop/internal/asset"
 	"github.com/irbis-sh/zen-desktop/internal/certgen"
+	"github.com/irbis-sh/zen-desktop/internal/certstore"
+	"github.com/irbis-sh/zen-desktop/internal/config"
 	"github.com/irbis-sh/zen-desktop/internal/constants"
 	"github.com/irbis-sh/zen-desktop/internal/forkbackend"
+	"github.com/irbis-sh/zen-desktop/internal/privacyproxy"
+	"github.com/irbis-sh/zen-desktop/internal/process"
 	"github.com/irbis-sh/zen-desktop/internal/proxy"
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 	"github.com/irbis-sh/zen-desktop/internal/sysproxy"
+	"github.com/irbis-sh/zen-desktop/internal/zenruntime"
 )
 
 type Options struct {
 	Port                 uint16
 	PublicCAPath         string
+	InstalledCA          *certstore.CA
 	Lists                []string
 	EasyList             bool
 	EasyPrivacy          bool
@@ -35,6 +41,10 @@ type Options struct {
 	Consent              bool
 	StateStore           *forkbackend.Store
 	RecordMetadata       bool
+	Profile              *config.Config
+	CachePath            string
+	CacheOnly            bool
+	SystemPAC            *sysproxy.Manager
 }
 
 type Status struct {
@@ -44,22 +54,38 @@ type Status struct {
 	WindowsCertificateThumbprint string    `json:"windows_certificate_thumbprint"`
 	CertificateExpires           time.Time `json:"certificate_expires"`
 	YouTubePrerolls              bool      `json:"youtube_preroll_filter"`
+	Profile                      string    `json:"filter_profile"`
+	ListsFailed                  bool      `json:"filter_lists_failed"`
+	ListsPartial                 bool      `json:"filter_lists_partial"`
+	ListsStale                   bool      `json:"filter_lists_stale"`
+	WindowsSystemProxy           bool      `json:"windows_system_proxy"`
 }
 
-func Serve(ctx context.Context, options Options, ready func(Status) error) error {
+func Serve(ctx context.Context, options Options, ready func(Status) error) (err error) {
 	if !options.Consent {
 		return errors.New("explicit consent to local HTTPS interception is required")
 	}
-	if options.PublicCAPath == "" {
-		return errors.New("a new file path for the session's public certificate is required")
+	if (options.PublicCAPath != "") == (options.InstalledCA != nil) {
+		return errors.New("select an installed CA or a new session certificate path")
 	}
-	if len(options.Lists) == 0 && !options.EasyList && !options.EasyPrivacy && !options.YouTubePrerolls {
+	if options.Profile == nil && len(options.Lists) == 0 && !options.EasyList && !options.EasyPrivacy && !options.YouTubePrerolls {
 		return errors.New("select at least one filter or feature")
 	}
 	if len(options.Lists) > 8 || len(options.AdditionalExclusions) > 128 {
 		return errors.New("too many local filter files or excluded domains")
 	}
-	exclusions := sysproxy.ExcludedHosts()
+	var ignored []string
+	var routingConfig config.RoutingConfig
+	var dnsConfig config.DNSConfig
+	profileName := "isolated"
+	if options.Profile != nil {
+		profileName = "zen"
+		ignored = append(ignored, options.Profile.GetIgnoredHosts()...)
+		routingConfig = options.Profile.GetRouting()
+		dnsConfig = options.Profile.GetDNS()
+	}
+	route := routing.NewPolicy(routingConfig).Route
+	exclusions := ignored
 	for _, value := range options.AdditionalExclusions {
 		domain, err := forkbackend.Domain(value)
 		if err != nil {
@@ -68,28 +94,34 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 		exclusions = append(exclusions, domain)
 	}
 
-	engine := asset.NewCosmeticEngine(constants.LocalEndpointHost)
-	if options.YouTubePrerolls {
-		engine.EnableYouTubePrerolls(constants.LocalEndpointHost)
-	}
-	filter, err := loadFilter(ctx, engine, options)
+	built, err := loadFilter(ctx, options)
 	if err != nil {
 		return err
 	}
-	policy, err := newProxyPolicy(filter, options.StateStore, options.RecordMetadata)
+	policy, err := privacyproxy.New(built.Filter, options.StateStore, options.RecordMetadata)
 	if err != nil {
 		return err
 	}
-	ca, err := generateCA(time.Now())
-	if err != nil {
-		return err
+	var ca certstore.CA
+	orgName := constants.OrgName
+	if options.InstalledCA == nil {
+		ca, err = generateCA(time.Now())
+		if err != nil {
+			return err
+		}
+		orgName = "Zen Fork"
+	} else {
+		ca = *options.InstalledCA
 	}
-	generator := certgen.NewFromCA(ca, "Zen Fork")
-	inspection := proxy.InspectionPolicy{BypassHost: func(host string) bool { return bypassHost(host, exclusions) }}
+	generator := certgen.NewFromCA(ca, orgName)
+	inspection := proxy.InspectionPolicy{BypassHost: sysproxy.BypassPolicy(exclusions)}
 	if options.RecordMetadata {
-		inspection.Observe = policy.observe
+		inspection.Observe = policy.Observe
 	}
-	forward, err := proxy.NewProxy(policy, generator, int(options.Port), nil, constants.LocalEndpointHost, asset.NewHandler(engine), nil, nil, inspection)
+	dns := zenruntime.NewDNS(dnsConfig, nil)
+	defer dns.Close()
+	netResolver, cnames := dns.Upstream()
+	forward, err := proxy.NewProxy(policy, generator, int(options.Port), route, constants.LocalEndpointHost, asset.NewHandler(built.Assets), netResolver, cnames, inspection)
 	if err != nil {
 		return err
 	}
@@ -100,8 +132,10 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 		return fmt.Errorf("listen on IPv4 loopback: %w", err)
 	}
 	defer ln.Close()
-	if err := writePublicCA(options.PublicCAPath, ca.Cert.Raw); err != nil {
-		return err
+	if options.PublicCAPath != "" {
+		if err := writePublicCA(options.PublicCAPath, ca.Cert.Raw); err != nil {
+			return err
+		}
 	}
 
 	addr := ln.Addr().String()
@@ -110,14 +144,28 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 	ctx, cancel := context.WithDeadline(ctx, ca.Cert.NotAfter)
 	defer cancel()
 	done := make(chan struct{})
-	go func() { defer close(done); policy.run(ctx) }()
+	go func() { defer close(done); policy.Run(ctx) }()
 	defer func() { cancel(); <-done }()
-	srv := &http.Server{Handler: proxyHandler(addr, exclusions, forward), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
+	if options.Profile != nil {
+		if err := built.Whitelist.Start(); err != nil {
+			return fmt.Errorf("start Zen block-page approval: %w", err)
+		}
+		defer built.Whitelist.Stop()
+	}
+	srv := &http.Server{Handler: proxyHandler(addr, exclusions, route, forward), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		MaxHeaderBytes: 64 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	stop := context.AfterFunc(ctx, func() { srv.Close() })
 	defer stop()
-	if err := ready(Status{Proxy: addr, PAC: "http://" + addr + "/zen.pac", CertificateSHA256: hex.EncodeToString(digest[:]),
-		WindowsCertificateThumbprint: hex.EncodeToString(thumbprint[:]), CertificateExpires: ca.Cert.NotAfter, YouTubePrerolls: options.YouTubePrerolls}); err != nil {
+	pac := "http://" + addr + "/zen.pac"
+	if options.SystemPAC != nil {
+		if err := options.SystemPAC.Set(ln.Addr().(*net.TCPAddr).Port, exclusions, route); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, options.SystemPAC.Clear()) }()
+		pac = options.SystemPAC.PACURL()
+	}
+	if err := ready(Status{Proxy: addr, PAC: pac, CertificateSHA256: hex.EncodeToString(digest[:]),
+		WindowsCertificateThumbprint: hex.EncodeToString(thumbprint[:]), CertificateExpires: ca.Cert.NotAfter, YouTubePrerolls: options.YouTubePrerolls, Profile: profileName, ListsFailed: built.Outcome.Failed, ListsPartial: built.Outcome.Truncated, ListsStale: built.Outcome.ServedStale, WindowsSystemProxy: options.SystemPAC != nil}); err != nil {
 		return err
 	}
 	err = srv.Serve(ln)
@@ -130,14 +178,22 @@ func Serve(ctx context.Context, options Options, ready func(Status) error) error
 	return err
 }
 
-func proxyHandler(addr string, exclusions []string, forward http.Handler) http.Handler {
-	pac := renderPAC(addr, exclusions)
+func proxyHandler(addr string, exclusions []string, route func(string) routing.Route, forward http.Handler) http.Handler {
+	_, port, _ := net.SplitHostPort(addr)
+	portNumber, _ := strconv.Atoi(port)
+	pac := sysproxy.RenderPAC(portNumber, exclusions, false)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.Host == addr && r.URL.Path == "/zen.pac" && !r.URL.IsAbs() && r.URL.RawQuery == "" {
 			w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_, _ = w.Write(pac)
+			if info, err := process.FindByRequest(r); err == nil && route(info.ExecutablePath) == routing.Direct {
+				_, _ = io.WriteString(w, `function FindProxyForURL(url, host) { return "DIRECT"; }`)
+			} else if route("") == routing.Direct {
+				_, _ = io.WriteString(w, `function FindProxyForURL(url, host) { return "DIRECT"; }`)
+			} else {
+				_, _ = w.Write(pac)
+			}
 			return
 		}
 		if r.Method == http.MethodConnect {
@@ -167,41 +223,4 @@ func validHost(value string) bool {
 func validPort(value string) bool {
 	port, err := strconv.ParseUint(value, 10, 16)
 	return err == nil && port > 0
-}
-
-func bypassHost(host string, exclusions []string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if !strings.Contains(host, ".") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".localhost") {
-		return true
-	}
-	if _, err := netip.ParseAddr(host); err == nil {
-		return true
-	}
-	for _, domain := range exclusions {
-		domain = strings.ToLower(strings.TrimPrefix(domain, "."))
-		if host == domain || strings.HasSuffix(host, "."+domain) {
-			return true
-		}
-	}
-	return false
-}
-
-func renderPAC(addr string, exclusions []string) []byte {
-	excluded, _ := json.Marshal(exclusions)
-	target, _ := json.Marshal("PROXY " + addr)
-	assetHost, _ := json.Marshal(constants.LocalEndpointHost)
-	return fmt.Appendf(nil, `function FindProxyForURL(url, host) {
-  host = host.toLowerCase().replace(/\.$/, "");
-  var proxy = %s;
-  if (host === %s) return proxy;
-  if (host.indexOf(".") === -1 || host.indexOf(":") !== -1 ||
-      /^\d+\.\d+\.\d+\.\d+$/.test(host) || /\.(local|localhost)$/.test(host)) return "DIRECT";
-  var excluded = %s;
-  for (var i = 0; i < excluded.length; i++) {
-    var domain = excluded[i].toLowerCase().replace(/^\./, "");
-    if (host === domain || host.slice(-(domain.length + 1)) === "." + domain) return "DIRECT";
-  }
-  return proxy;
-}
-`, target, assetHost, excluded)
 }

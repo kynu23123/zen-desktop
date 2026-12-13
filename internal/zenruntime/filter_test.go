@@ -1,4 +1,4 @@
-package app
+package zenruntime
 
 import (
 	"context"
@@ -102,13 +102,13 @@ func TestRunBuildPasses(t *testing.T) {
 				{outcome: filter.Outcome{Truncated: true}, abort: true},
 			},
 			wantModes: []filterliststore.FetchMode{filterliststore.ModeDefault},
-			wantErr:   errBuildAborted,
+			wantErr:   ErrBuildAborted,
 		},
 		{
 			name:      "abort before the first pass runs nothing",
 			aborted:   true,
 			wantModes: nil,
-			wantErr:   errBuildAborted,
+			wantErr:   ErrBuildAborted,
 		},
 		{
 			// Deadline expiry and abort are separate signals precisely so a
@@ -121,7 +121,7 @@ func TestRunBuildPasses(t *testing.T) {
 				{abort: true},
 			},
 			wantModes: []filterliststore.FetchMode{filterliststore.ModeDefault, filterliststore.ModeCacheOnly},
-			wantErr:   errBuildAborted,
+			wantErr:   ErrBuildAborted,
 		},
 		{
 			name: "abort wins over a coinciding construction error",
@@ -129,7 +129,7 @@ func TestRunBuildPasses(t *testing.T) {
 				{err: errCreate, abort: true},
 			},
 			wantModes: []filterliststore.FetchMode{filterliststore.ModeDefault},
-			wantErr:   errBuildAborted,
+			wantErr:   ErrBuildAborted,
 		},
 		{
 			// Even a clean final pass must not be accepted after an abort:
@@ -142,7 +142,7 @@ func TestRunBuildPasses(t *testing.T) {
 				{abort: true},
 			},
 			wantModes: []filterliststore.FetchMode{filterliststore.ModeDefault, filterliststore.ModePreferCache, filterliststore.ModeCacheOnly},
-			wantErr:   errBuildAborted,
+			wantErr:   ErrBuildAborted,
 		},
 	}
 	for _, tt := range tests {

@@ -13,8 +13,89 @@ import (
 	"testing"
 	"time"
 
+	"github.com/irbis-sh/zen-desktop/internal/config"
 	"github.com/irbis-sh/zen-desktop/internal/constants"
+	"github.com/irbis-sh/zen-desktop/internal/sysproxy"
 )
+
+func TestNativeProfileRunsZenRequestModifiers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	caPath := filepath.Join(dir, "session.cer")
+	profile := &config.Config{}
+	profile.Filter.Rules = []string{
+		"||example.test/ads.js",
+		"$removeparam=utm_source",
+	}
+	profile.Proxy.IgnoredHosts = []string{"bypass.example.test"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ready := make(chan Status, 1)
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- Serve(ctx, Options{Consent: true, PublicCAPath: caPath, Profile: profile, CacheOnly: true}, func(s Status) error {
+			ready <- s
+			return nil
+		})
+	}()
+	var status Status
+	select {
+	case status = <-ready:
+		if status.Profile != "zen" || status.ListsFailed {
+			t.Fatalf("wrong profile started: %+v", status)
+		}
+	case err := <-stopped:
+		t.Fatalf("proxy start: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("proxy start timed out")
+	}
+	public, err := os.ReadFile(caPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(public) {
+		t.Fatal("invalid CA")
+	}
+	endpoint := &url.URL{Scheme: "http", Host: status.Proxy}
+	transport := &http.Transport{Proxy: http.ProxyURL(endpoint), TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.test/page?utm_source=ads&keep=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	location, err := resp.Location()
+	if err != nil || resp.StatusCode/100 != 3 || location.Scheme != "https" || location.Hostname() != "example.test" ||
+		location.Path != "/page" || location.RawQuery != "keep=1" {
+		t.Fatalf("expected Zen's tracking parameter redirect, got %d %v (%v)", resp.StatusCode, location, err)
+	}
+	resp, err = client.Get("https://example.test/ads.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("native ad rule returned %d", resp.StatusCode)
+	}
+	cancel()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("proxy stop timed out")
+	}
+}
 
 func TestLoopbackProxyFiltersHTTPAndHTTPSWithSessionTrust(t *testing.T) {
 	t.Parallel()
@@ -145,7 +226,7 @@ func TestProtectedDomainMatching(t *testing.T) {
 		{"accounts.google.com.example.org", false}, {"printer.local", true}, {"192.0.2.1", true}, {"example.test", false},
 	}
 	for _, tt := range tests {
-		if got := bypassHost(tt.host, exclusions); got != tt.want {
+		if got := sysproxy.BypassPolicy(exclusions)(tt.host); got != tt.want {
 			t.Errorf("bypassHost(%q) = %v, want %v", tt.host, got, tt.want)
 		}
 	}

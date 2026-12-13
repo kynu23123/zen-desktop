@@ -1,4 +1,4 @@
-package headlessproxy
+package privacyproxy
 
 import (
 	"net/http"
@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/irbis-sh/zen-desktop/internal/asset"
+	"github.com/irbis-sh/zen-desktop/internal/filterliststore"
 	"github.com/irbis-sh/zen-desktop/internal/forkbackend"
 	"github.com/irbis-sh/zen-desktop/internal/process"
 	"github.com/irbis-sh/zen-desktop/internal/proxy"
+	"github.com/irbis-sh/zen-desktop/internal/zenruntime"
 )
 
 func TestProxyPolicyRecordsLocalBlockAndRecoversOnlyItsOwnRule(t *testing.T) {
@@ -30,11 +31,15 @@ func TestProxyPolicyRecordsLocalBlockAndRecoversOnlyItsOwnRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := loadFilter(t.Context(), asset.NewCosmeticEngine("asset.example"), Options{})
+	lists, err := filterliststore.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := newProxyPolicy(f, &store, true)
+	built, err := zenruntime.BuildFilter(t.Context(), lists, nil, zenruntime.FilterOptions{Restricted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := New(built.Filter, &store, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +72,7 @@ func TestProxyPolicyRecordsLocalBlockAndRecoversOnlyItsOwnRule(t *testing.T) {
 	if response, err := policy.HandleRequest(req, browser); err != nil || response != nil {
 		t.Fatalf("approved request result = %v (%v), want no local block", response, err)
 	}
-	policy.observe(proxy.ResponseObservation{Host: "site.example", Process: browser, Peer: netip.MustParseAddrPort("192.0.2.9:443"), BodyBytes: 128})
+	policy.Observe(proxy.ResponseObservation{Host: "site.example", Process: browser, Peer: netip.MustParseAddrPort("192.0.2.9:443"), BodyBytes: 128})
 	policy.refresh()
 	state, err := store.Read(time.Now().UTC())
 	if err != nil || len(state.Events) != 2 || state.Events[1].Peer == nil || *state.Events[1].Peer != netip.MustParseAddrPort("192.0.2.9:443") {

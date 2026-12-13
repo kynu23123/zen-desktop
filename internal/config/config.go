@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/irbis-sh/zen-desktop/internal/constants"
 	"github.com/irbis-sh/zen-desktop/internal/i18n"
+	"github.com/irbis-sh/zen-desktop/internal/statefile"
 )
 
 var (
@@ -106,8 +108,14 @@ type FilterList struct {
 // Config stores and manages the configuration for the application.
 // Although all fields are public, this is only for use by the JSON marshaller.
 // All access to the Config should be done through the exported methods.
+type BackendConfig struct {
+	YouTubePrerolls     bool `json:"youtubePrerolls"`
+	RecordProxyMetadata bool `json:"recordProxyMetadata"`
+}
+
 type Config struct {
-	mu sync.RWMutex
+	mu           sync.RWMutex
+	loadedDigest *[32]byte
 
 	Filter struct {
 		FilterLists []FilterList `json:"filterLists"`
@@ -132,6 +140,7 @@ type Config struct {
 		Routing      RoutingConfig `json:"routing"`
 	} `json:"proxy"`
 	UpdatePolicy UpdatePolicyType `json:"updatePolicy"`
+	Backend      BackendConfig    `json:"backend"`
 	// DNS is at the top level, rather than under Proxy, so that system-wide DNS can use it
 	// too.
 	DNS DNSConfig `json:"dns"`
@@ -153,6 +162,16 @@ type DebugData struct {
 	// public issues, and a hand-edited config can hold a URL with an account ID there.
 	// For the same reason, the custom URL and the system domains are left out.
 	DNSServer string `json:"dnsServer"`
+}
+
+func (c *Config) GetBackend() BackendConfig {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.Backend
+}
+
+func (c *Config) SetBackend(options BackendConfig) error {
+	return c.update(func() error { c.Backend = options; return nil })
 }
 
 func (c *Config) ExportDebugData() (string, error) {
@@ -230,7 +249,20 @@ func init() {
 	}
 }
 
+func LockProxySession() (*os.File, error) {
+	lock, err := statefile.Lock(filepath.Join(ConfigDir, "proxy-session.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("lock Zen proxy session (stop the other Zen process if running): %w", err)
+	}
+	return lock, nil
+}
+
 func New() (*Config, error) {
+	lock, err := statefile.Lock(filepath.Join(ConfigDir, "config.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("lock Zen profile: %w", err)
+	}
+	defer lock.Close()
 	c := &Config{}
 
 	configFile := filepath.Join(ConfigDir, "config.json")
@@ -257,7 +289,7 @@ func New() (*Config, error) {
 		if err := writeLastMigration(); err != nil {
 			return nil, fmt.Errorf("failed to write last migration file: %v", err)
 		}
-		if err := os.WriteFile(configFile, configData, 0644); err != nil {
+		if err := statefile.Write(configFile, configData); err != nil {
 			return nil, fmt.Errorf("failed to write config file: %v", err)
 		}
 		c.firstLaunch = true
@@ -267,6 +299,8 @@ func New() (*Config, error) {
 		return nil, fmt.Errorf("failed to unmarshal config: %v", err)
 	}
 	i18n.SetLocale(c.Locale)
+	digest := sha256.Sum256(configData)
+	c.loadedDigest = &digest
 
 	return c, nil
 }
@@ -486,8 +520,8 @@ func (c *Config) GetCAInstalled() bool {
 }
 
 // SetCAInstalled sets whether the CA is installed.
-func (c *Config) SetCAInstalled(caInstalled bool) {
-	_ = c.update(func() error {
+func (c *Config) SetCAInstalled(caInstalled bool) error {
+	return c.update(func() error {
 		c.Certmanager.CAInstalled = caInstalled
 		return nil
 	})
@@ -597,30 +631,37 @@ func GetCacheDir() (string, error) {
 func (c *Config) update(fn func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
+	lock, err := statefile.Lock(filepath.Join(ConfigDir, "config.lock"))
+	if err != nil {
+		return fmt.Errorf("lock Zen profile: %w", err)
+	}
+	defer lock.Close()
+	path := filepath.Join(ConfigDir, "config.json")
+	if c.loadedDigest != nil {
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read Zen profile before editing: %w", err)
+		}
+		if sha256.Sum256(current) != *c.loadedDigest {
+			return fmt.Errorf("Zen profile changed in another process; reload it before editing")
+		}
+	}
+	previous, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("snapshot Zen profile: %w", err)
+	}
 	if err := fn(); err != nil {
-		log.Printf("config update failed: %v", err)
 		return err
 	}
-	if err := c.saveLocked(); err != nil {
-		err = fmt.Errorf("save config: %w", err)
-		log.Printf("config update failed: %v", err)
-		return err
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err == nil {
+		err = statefile.Write(path, data)
 	}
-	return nil
-}
-
-// saveLocked saves the config to disk.
-// The caller must hold c's write lock.
-func (c *Config) saveLocked() error {
-	configData, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal config: %w", err)
+		_ = json.Unmarshal(previous, c)
+		return fmt.Errorf("save Zen profile: %w", err)
 	}
-	configFile := filepath.Join(ConfigDir, "config.json")
-	err = os.WriteFile(configFile, configData, 0644)
-	if err != nil {
-		return fmt.Errorf("write file: %w", err)
-	}
+	digest := sha256.Sum256(data)
+	c.loadedDigest = &digest
 	return nil
 }

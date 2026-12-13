@@ -4,9 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/irbis-sh/zen-desktop/internal/certstore"
+	"github.com/irbis-sh/zen-desktop/internal/config"
 	"github.com/irbis-sh/zen-desktop/internal/forkbackend"
 )
 
@@ -36,9 +39,22 @@ func (c cli) dashboard(ctx context.Context, args []string, now time.Time) error 
 	if err != nil {
 		return err
 	}
+	var dnsEvents int
+	for _, event := range state.Events {
+		if event.Source == "dns" {
+			dnsEvents++
+		}
+	}
+	if *ca == "" {
+		path := certstore.PublicCertificatePath(config.DataDir)
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			*ca = path
+		}
+	}
 	return c.emit(map[string]any{
-		"state_version": state.Version, "rules": len(state.Rules), "retained_dns_events": len(state.Events), "retention_hours": state.Config.RetentionHours,
-		"dns_listener_responding": forkbackend.ProbeDNS(ctx, addr), "coverage": "clients configured to send queries to the DNS listener",
+		"state_version": state.Version, "rules": len(state.Rules), "retained_dns_events": dnsEvents,
+		"retained_events": len(state.Events), "retention_hours": state.Config.RetentionHours,
+		"dns_listener_responding": forkbackend.ProbeDNS(ctx, addr), "coverage": "configured DNS clients and HTTP(S) applications using Zen's proxy",
 		"listener_exposure": "fork services bind IPv4 loopback", "proxy_pac_responding": probePAC(ctx, proxyAddr),
 		"dns_mode_https_interception": false,
 		"system_proxy":                forkbackend.ProxyStatus(), "certificate": forkbackend.CheckCertificate(*ca, now),
@@ -66,7 +82,7 @@ func probePAC(ctx context.Context, address netip.AddrPort) bool {
 
 func (c cli) connections(ctx context.Context, args []string, action string) error {
 	flags := options()
-	history := flags.Bool("history", false, "read retained DNS observation snapshots")
+	history := flags.Bool("history", false, "read retained DNS and proxy observations")
 	interval := flags.Duration("interval", 2*time.Second, "time between watch snapshots")
 	hosting := flags.String("hosting", "", "offline JSON prefix table")
 	if err := parse(flags, args); err != nil {

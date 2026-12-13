@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"os/exec"
 	goruntime "runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,19 +18,19 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/certstore"
 	"github.com/irbis-sh/zen-desktop/internal/config"
 	"github.com/irbis-sh/zen-desktop/internal/constants"
-	"github.com/irbis-sh/zen-desktop/internal/dns/doh"
 	"github.com/irbis-sh/zen-desktop/internal/dns/resolver"
 	"github.com/irbis-sh/zen-desktop/internal/filter/whitelistserver"
 	"github.com/irbis-sh/zen-desktop/internal/filterliststore"
+	"github.com/irbis-sh/zen-desktop/internal/forkbackend"
 	"github.com/irbis-sh/zen-desktop/internal/hwkey"
 	"github.com/irbis-sh/zen-desktop/internal/logger"
-	"github.com/irbis-sh/zen-desktop/internal/netmon"
+	"github.com/irbis-sh/zen-desktop/internal/privacyproxy"
 	"github.com/irbis-sh/zen-desktop/internal/proxy"
-	"github.com/irbis-sh/zen-desktop/internal/redacted"
 	"github.com/irbis-sh/zen-desktop/internal/routing"
 	"github.com/irbis-sh/zen-desktop/internal/selfupdate"
 	"github.com/irbis-sh/zen-desktop/internal/sysproxy"
 	"github.com/irbis-sh/zen-desktop/internal/systray"
+	"github.com/irbis-sh/zen-desktop/internal/zenruntime"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -51,6 +49,7 @@ type App struct {
 	frontendEvents         *frontendEvents
 	proxy                  *proxy.Proxy
 	proxyOn                bool
+	proxySession           *os.File
 	systemProxyManager     *sysproxy.Manager
 	// proxyMu ensures that proxy is only started or stopped once at a time.
 	proxyMu sync.Mutex
@@ -77,10 +76,8 @@ type App struct {
 	systrayMgr      *systray.Manager
 	filterListStore *filterliststore.FilterListStore
 	whitelistSrv    *whitelistserver.Server
-	// resolver is nil when the proxy uses the OS resolver.
-	resolver *resolver.Resolver
-	// netMonitor is nil when resolver is.
-	netMonitor *netmon.Monitor
+	dns             *zenruntime.DNS
+	stopPrivacy     func()
 	// dnsStatus is the running resolver's last status. Its Mode is empty when no resolver
 	// runs. It has its own lock, not proxyMu, for two reasons: the resolver calls back with
 	// its lock held while StopProxy closes the resolver with proxyMu held, and GetDNSStatus
@@ -247,20 +244,29 @@ func (a *App) StartProxy() (err error) {
 		}
 	}()
 
-	filter, whitelistSrv, assetInjector, err := a.buildFilter()
+	session, err := config.LockProxySession()
 	if err != nil {
 		return err
 	}
-
-	if err := whitelistSrv.Start(); err != nil {
-		return fmt.Errorf("start whitelist server: %v", err)
-	}
-	a.whitelistSrv = whitelistSrv
-
 	defer func() {
 		if err != nil {
-			if err := whitelistSrv.Stop(); err != nil {
-				log.Printf("failed to stop whitelist server: %v", err)
+			session.Close()
+			a.certStore.Close()
+		}
+	}()
+
+	built, err := a.buildFilter()
+	if err != nil {
+		return err
+	}
+	if err := built.Whitelist.Start(); err != nil {
+		return fmt.Errorf("start whitelist server: %w", err)
+	}
+	a.whitelistSrv = built.Whitelist
+	defer func() {
+		if err != nil {
+			if stopErr := built.Whitelist.Stop(); stopErr != nil {
+				log.Printf("stop whitelist server: %v", stopErr)
 			}
 			a.whitelistSrv = nil
 		}
@@ -284,23 +290,27 @@ func (a *App) StartProxy() (err error) {
 
 	routingPolicy := routing.NewPolicy(a.config.GetRouting())
 
-	a.resolver = a.newResolver(a.config.GetDNS())
-	var netResolver *net.Resolver
-	var cnames func(ctx context.Context, host string) []string
-	if a.resolver != nil {
-		// Before the proxy starts, so that the resolver has the network's domains for the
-		// first request.
-		a.netMonitor = newNetMonitor(a.resolver)
-		defer func() {
-			if err != nil {
-				a.closeResolver()
-			}
-		}()
-		netResolver = a.resolver.NetResolver()
-		cnames = a.resolver.CNAMEs
+	a.dns = zenruntime.NewDNS(a.config.GetDNS(), a.setDNSStatus)
+	netResolver, cnames := a.dns.Upstream()
+	defer func() {
+		if err != nil {
+			a.closeResolver()
+		}
+	}()
+	store, err := forkbackend.DefaultStore()
+	if err != nil {
+		return err
 	}
-
-	a.proxy, err = proxy.NewProxy(filter, certGenerator, a.config.GetPort(), routingPolicy.Route, constants.LocalEndpointHost, asset.NewHandler(assetInjector), netResolver, cnames)
+	record := a.config.GetBackend().RecordProxyMetadata
+	policy, err := privacyproxy.New(built.Filter, &store, record)
+	if err != nil {
+		return err
+	}
+	inspection := proxy.InspectionPolicy{LegacyTLSCompatibility: true, BypassHost: sysproxy.BypassPolicy(a.config.GetIgnoredHosts())}
+	if record {
+		inspection.Observe = policy.Observe
+	}
+	a.proxy, err = proxy.NewProxy(policy, certGenerator, a.config.GetPort(), routingPolicy.Route, constants.LocalEndpointHost, asset.NewHandler(built.Assets), netResolver, cnames, inspection)
 	if err != nil {
 		return fmt.Errorf("create proxy: %v", err)
 	}
@@ -322,6 +332,11 @@ func (a *App) StartProxy() (err error) {
 		}
 	}
 
+	runCtx, cancel := context.WithCancel(context.Background())
+	privacyDone := make(chan struct{})
+	go func() { defer close(privacyDone); policy.Run(runCtx) }()
+	a.stopPrivacy = func() { cancel(); <-privacyDone }
+	a.proxySession = session
 	a.proxyOn = true
 
 	a.systrayMgr.OnProxyStarted()
@@ -333,61 +348,9 @@ func (a *App) StartProxy() (err error) {
 	return nil
 }
 
-// newResolver returns the resolver dnsConfig selects, or nil for the OS resolver. It
-// logs Server only once DoHServer has accepted it, which makes it one of the constants.
-// It never logs CustomURL, which can hold an account ID, as NextDNS's do, nor an unknown
-// Server, which may be a URL pasted into the wrong field.
-func (a *App) newResolver(dnsConfig config.DNSConfig) *resolver.Resolver {
-	url, bootstrap, ok := dnsConfig.DoHServer()
-	switch {
-	case ok:
-		log.Printf("resolving upstream hosts through DoH server %s", dnsConfig.Server)
-		return resolver.New(doh.NewClient(url, bootstrap), dnsConfig.SystemDomains, func(s resolver.Status) {
-			if s.Mode == resolver.StatusFailing {
-				// The error can hold a custom server's URL or host. A certificate error can
-				// also name the network the user is on, since a login page's certificate
-				// lists its domains. The settings page shows it as it is: unlike a log, it
-				// isn't shared.
-				log.Printf("DNS status: %s (%s)", s.Mode, redacted.Redacted(s.Error))
-			} else {
-				log.Printf("DNS status: %s", s.Mode)
-			}
-			a.setDNSStatus(s)
-		})
-	case dnsConfig.Server == config.DNSServerCustom:
-		log.Println("custom DNS server has no URL, using the OS resolver")
-	case dnsConfig.Server != "" && dnsConfig.Server != config.DNSServerSystem:
-		log.Println("unknown DNS server in config, using the OS resolver")
-	}
-	return nil
-}
-
-// newNetMonitor returns a monitor that keeps r up to date with the network. Its callbacks
-// take only r's lock, never proxyMu, which Close is called with.
-func newNetMonitor(r *resolver.Resolver) *netmon.Monitor {
-	return netmon.New(
-		func(s netmon.State) {
-			// The domains can name the network the user is on, such as an employer's.
-			log.Printf("DNS routing: %d network domains (%s), VPN handles all DNS: %t",
-				len(s.Domains), redacted.Redacted(strings.Join(s.Domains, " ")), s.VPNHandlesAllDNS)
-			r.SetRouting(s.Domains, s.VPNHandlesAllDNS)
-		},
-		func() {
-			log.Println("network changed")
-			r.NetworkChanged()
-		},
-	)
-}
-
-// closeResolver closes the network monitor and then the resolver, so that no monitor
-// callback reaches a closed resolver.
 func (a *App) closeResolver() {
-	a.netMonitor.Close()
-	a.netMonitor = nil
-	a.resolver.Close()
-	a.resolver = nil
-	// After Close, which ends the resolver's callbacks, so that the empty status is the
-	// last one.
+	a.dns.Close()
+	a.dns = nil
 	a.setDNSStatus(resolver.Status{})
 }
 
@@ -458,7 +421,7 @@ func (a *App) StopProxy() (err error) {
 
 	// The nil check also covers a second StopProxy after the whitelist server failed to
 	// stop, which leaves proxyOn set.
-	if a.resolver != nil {
+	if a.dns != nil {
 		a.closeResolver()
 	}
 
@@ -466,8 +429,15 @@ func (a *App) StopProxy() (err error) {
 		return fmt.Errorf("stop whitelist server: %w", err)
 	}
 
+	if a.stopPrivacy != nil {
+		a.stopPrivacy()
+		a.stopPrivacy = nil
+	}
 	a.whitelistSrv = nil
 	a.proxy = nil
+	a.certStore.Close()
+	a.proxySession.Close()
+	a.proxySession = nil
 	a.proxyOn = false
 
 	a.systrayMgr.OnProxyStopped()
@@ -491,6 +461,16 @@ func (a *App) abortBuild() {
 
 // UninstallCA uninstalls the CA.
 func (a *App) UninstallCA() error {
+	a.proxyMu.Lock()
+	defer a.proxyMu.Unlock()
+	if a.proxyOn {
+		return errors.New("stop the proxy before uninstalling its CA")
+	}
+	session, err := config.LockProxySession()
+	if err != nil {
+		return err
+	}
+	defer session.Close()
 	if err := a.certStore.UninstallCA(); err != nil {
 		log.Printf("failed to uninstall CA: %v", err)
 		return err
@@ -518,6 +498,11 @@ func (a *App) SetCAKeyStorage(storage config.KeyStorageType) (err error) {
 	if a.proxyOn {
 		return errors.New("stop the proxy to change CA key storage")
 	}
+	session, err := config.LockProxySession()
+	if err != nil {
+		return err
+	}
+	defer session.Close()
 
 	if storage == config.KeyStorageHardware {
 		a.hardwareKeyMu.Lock()

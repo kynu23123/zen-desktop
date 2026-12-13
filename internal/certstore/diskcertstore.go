@@ -39,7 +39,7 @@ const (
 
 type CAStatusManager interface {
 	GetCAInstalled() bool
-	SetCAInstalled(value bool)
+	SetCAInstalled(value bool) error
 	// GetKeyStorage returns where the installed CA's key is stored. With no CA installed, it is
 	// where the next CA's key will be stored.
 	GetKeyStorage() config.KeyStorageType
@@ -108,6 +108,33 @@ func NewDiskCertStore(caStatusManager CAStatusManager, dataDir string, orgName s
 	cs.caTrustedBySystemFn = cs.caTrustedBySystem
 
 	return cs, nil
+}
+
+func PublicCertificatePath(dataDir string) string {
+	return filepath.Join(dataDir, caFolderName, certFilename)
+}
+
+// LoadInstalled opens an installed CA for a session without changing OS trust.
+func (cs *DiskCertStore) LoadInstalled() error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if !cs.caStatusManager.GetCAInstalled() {
+		return errors.New("Zen's CA is not installed; run zenctl cert install -approve")
+	}
+	if err := cs.loadCA(cs.keyBackend()); err != nil {
+		return err
+	}
+	if !cs.caTrustedBySystemFn() {
+		return errors.New("Zen's CA did not verify against the system trust store")
+	}
+	return nil
+}
+
+func (cs *DiskCertStore) Close() {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	closeKey(cs.key)
+	cs.key = nil
 }
 
 // GetCA returns the root CA loaded by the last successful Init.
@@ -183,7 +210,13 @@ func (cs *DiskCertStore) Init() error {
 		}
 		log.Printf("install CA to NSS database: %v", err)
 	}
-	cs.caStatusManager.SetCAInstalled(true)
+	if err := cs.caStatusManager.SetCAInstalled(true); err != nil {
+		var undo error
+		if !systemTrustMissing {
+			undo = cs.uninstallTrustFn()
+		}
+		return errors.Join(err, undo, cs.uninstallNSSFn())
+	}
 
 	return cs.nssOnlyCaveat(systemTrustMissing)
 }
@@ -203,15 +236,19 @@ func (cs *DiskCertStore) nssOnlyCaveat(systemTrustMissing bool) error {
 // security.pki.certificateFiles on NixOS. Go caches the pool per process, so a
 // bundle updated mid-session is only noticed on the next app launch.
 func (cs *DiskCertStore) caTrustedBySystem() bool {
-	if cs.cert == nil {
-		return false
+	return VerifyPublicRoot(cs.cert, time.Now()) == nil
+}
+
+func VerifyPublicRoot(cert *x509.Certificate, now time.Time) error {
+	if cert == nil {
+		return errors.New("CA certificate not loaded")
 	}
 	pool, err := x509.SystemCertPool()
 	if err != nil {
-		return false
+		return err
 	}
-	_, err = cs.cert.Verify(x509.VerifyOptions{Roots: pool})
-	return err == nil
+	_, err = cert.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: now})
+	return err
 }
 
 func (cs *DiskCertStore) UninstallCA() error {
@@ -238,6 +275,9 @@ func (cs *DiskCertStore) UninstallCA() error {
 	if err := cs.uninstallNSSFn(); err != nil {
 		log.Printf("uninstall CA from NSS database: %v", err)
 	}
+	if err := cs.caStatusManager.SetCAInstalled(false); err != nil {
+		return err
+	}
 	closeKey(cs.key)
 	cs.key = nil
 	// Trust is already gone, so failing here would leave the CA marked installed but untrusted,
@@ -250,8 +290,6 @@ func (cs *DiskCertStore) UninstallCA() error {
 	}
 
 	cs.cert, cs.certData = nil, nil
-	cs.caStatusManager.SetCAInstalled(false)
-
 	return nil
 }
 

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/irbis-sh/zen-desktop/internal/asset"
 	"github.com/irbis-sh/zen-desktop/internal/process"
 )
 
@@ -19,8 +18,8 @@ func TestHeadlessListsCanBlockWithoutRewritingRequests(t *testing.T) {
 	if err := os.WriteFile(list, []byte("||example.test/ads.js\n||example.test^$removeparam=keep\nexample.test##.sponsor\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	engine := asset.NewCosmeticEngine("asset.example")
-	f, err := loadFilter(t.Context(), engine, Options{Lists: []string{list}})
+	built, err := loadFilter(t.Context(), Options{Lists: []string{list}, CachePath: t.TempDir()})
+	f := built.Filter
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +35,7 @@ func TestHeadlessListsCanBlockWithoutRewritingRequests(t *testing.T) {
 	}
 	rendered, err := io.ReadAll(page.Body)
 	page.Body.Close()
-	if err != nil || !strings.Contains(string(rendered), "https://asset.example/cosmetic.css") || strings.Contains(string(rendered), "<script") {
+	if err != nil || !strings.Contains(string(rendered), "https://local.irbis.sh/cosmetic.css") || strings.Contains(string(rendered), "<script") {
 		t.Fatalf("HTML = %q, want injected stylesheet only (%v)", rendered, err)
 	}
 	ad := httptest.NewRequest(http.MethodGet, "https://example.test/ads.js", nil)

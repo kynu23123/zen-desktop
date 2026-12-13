@@ -6,105 +6,84 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
-	"time"
+	"path/filepath"
 
-	"github.com/irbis-sh/zen-desktop/internal/asset"
-	"github.com/irbis-sh/zen-desktop/internal/filter"
-	"github.com/irbis-sh/zen-desktop/internal/networkrules"
-	"github.com/irbis-sh/zen-desktop/internal/networkrules/rule"
-	"github.com/irbis-sh/zen-desktop/internal/process"
+	"github.com/irbis-sh/zen-desktop/internal/config"
+	"github.com/irbis-sh/zen-desktop/internal/filterliststore"
+	"github.com/irbis-sh/zen-desktop/internal/zenruntime"
 )
 
-const (
-	maxListSize = 16 << 20
-)
+const maxListSize = 16 << 20
 
-func loadFilter(ctx context.Context, engine *asset.Engine, options Options) (*filter.Filter, error) {
-	f, err := filter.NewLocalFilter(networkrules.NewBlocking(), engine, discardEvents{})
-	if err != nil {
-		return nil, err
+func loadFilter(ctx context.Context, options Options) (zenruntime.FilterBuild, error) {
+	build := zenruntime.FilterOptions{Restricted: options.Profile == nil, CacheOnly: options.CacheOnly, YouTubePrerolls: options.YouTubePrerolls}
+	if options.Profile != nil {
+		build.Lists = append(build.Lists, options.Profile.GetFilterLists()...)
+		build.Rules = options.Profile.GetRules()
 	}
-	for _, list := range []struct {
+	for _, extra := range []struct {
 		enabled   bool
 		name, url string
 	}{
 		{options.EasyList, "EasyList", "https://easylist.to/easylist/easylist.txt"},
 		{options.EasyPrivacy, "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt"},
 	} {
-		if list.enabled {
-			if err := fetchList(ctx, f, list.name, list.url); err != nil {
-				return nil, err
+		if !extra.enabled {
+			continue
+		}
+		found := false
+		for i, l := range build.Lists {
+			if l.URL == extra.url {
+				build.Lists[i].Enabled = true
+				found = true
 			}
+		}
+		if !found {
+			build.Lists = append(build.Lists, config.FilterList{Name: extra.name, URL: extra.url, Enabled: true})
 		}
 	}
 	for i, path := range options.Lists {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		file, err := os.Open(path)
+		list, err := loadLocalList(path)
 		if err != nil {
-			return nil, fmt.Errorf("open local filter list: %w", err)
+			return zenruntime.FilterBuild{}, fmt.Errorf("load local filter list %d: %w", i+1, err)
 		}
-		stat, err := file.Stat()
-		if err == nil && (!stat.Mode().IsRegular() || stat.Size() > maxListSize) {
-			err = errors.New("filter list must be a regular file no larger than 16 MiB")
-		}
-		if err != nil {
-			file.Close()
-			return nil, err
-		}
-		err = addList(f, file, fmt.Sprintf("local filter list %d", i+1))
-		file.Close()
-		if err != nil {
-			return nil, err
-		}
+		build.LocalLists = append(build.LocalLists, zenruntime.LocalList{Name: fmt.Sprintf("local filter list %d", i+1), Rules: list})
 	}
-	f.Finalize()
-	return f, nil
+	cache := options.CachePath
+	if cache == "" {
+		cache = filepath.Join(filepath.Dir(options.PublicCAPath), "zen-list-cache")
+	}
+	store, err := filterliststore.New(cache)
+	if err != nil {
+		return zenruntime.FilterBuild{}, fmt.Errorf("open Zen filter cache: %w", err)
+	}
+	return zenruntime.BuildFilter(ctx, store, nil, build)
 }
 
-func fetchList(ctx context.Context, f *filter.Filter, name, address string) error {
-	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("filter list redirect refused") }}
-	defer client.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+func loadLocalList(path string) ([]byte, error) {
+	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	resp, err := client.Do(req)
+	defer file.Close()
+	stat, err := file.Stat()
 	if err != nil {
-		return fmt.Errorf("download %s text: %w", name, err)
+		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s download returned HTTP %d", name, resp.StatusCode)
+	if !stat.Mode().IsRegular() || stat.Size() > maxListSize {
+		return nil, errors.New("filter list must be a regular file no larger than 16 MiB")
 	}
-	return addList(f, resp.Body, name)
-}
-
-func addList(f *filter.Filter, input io.Reader, label string) error {
-	data, err := io.ReadAll(io.LimitReader(input, maxListSize+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxListSize+1))
 	if err != nil {
-		return fmt.Errorf("read %s: %w", label, err)
+		return nil, err
 	}
 	if len(data) > maxListSize {
-		return fmt.Errorf("%s exceeds the 16 MiB size limit", label)
+		return nil, errors.New("filter list exceeds 16 MiB")
 	}
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	if len(bytes.TrimSpace(data)) == 0 || bytes.IndexByte(data, 0) >= 0 {
-		return fmt.Errorf("%s must contain text and be no larger than 16 MiB", label)
+		return nil, errors.New("filter list must contain text")
 	}
-	if err := f.AddReader(bytes.NewReader(data), label, false); err != nil {
-		return fmt.Errorf("parse %s: %w", label, err)
-	}
-	return nil
+	return data, nil
 }
-
-type discardEvents struct{}
-
-func (discardEvents) OnFilterBlock(string, string, string, []rule.Rule, process.Info)              {}
-func (discardEvents) OnFilterRedirect(string, string, string, string, []rule.Rule, process.Info)   {}
-func (discardEvents) OnFilterModify(string, string, string, []rule.Rule, process.Info)             {}
-func (discardEvents) OnFilterBlockCNAME(string, string, string, string, []rule.Rule, process.Info) {}

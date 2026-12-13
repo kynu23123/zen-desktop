@@ -52,8 +52,9 @@ type RouteFunc func(processPath string) routing.Route
 
 // InspectionPolicy enables the headless proxy's explicit host exclusions.
 type InspectionPolicy struct {
-	BypassHost func(string) bool
-	Observe    func(ResponseObservation)
+	BypassHost             func(string) bool
+	Observe                func(ResponseObservation)
+	LegacyTLSCompatibility bool
 }
 
 // ResponseObservation holds metadata about an inspected exchange with an upstream response.
@@ -424,7 +425,7 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 		tlsClientConn = clientConn
 		upstream      = p.requestTransport
 	)
-	if !isLocal && p.inspection == nil {
+	if !isLocal && p.legacyTLSCompatibility() {
 		hello, err := readClientHello(clientConn)
 		tlsClientConn = newReplayConn(clientConn, hello)
 		// A read error needs no handling here: the handshake below reads the same bytes
@@ -456,7 +457,7 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 		cancelHandshake()
 	}
 	if err := handshakeErr; err != nil {
-		if p.inspection == nil && !isLocal && isTLSError(err) {
+		if p.legacyTLSCompatibility() && !isLocal && isTLSError(err) {
 			log.Printf("adding %s to ignored hosts", redacted.Redacted(host))
 			p.addTransparentHost(host)
 		}
@@ -581,7 +582,7 @@ func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleCon
 		roundTripDone = true
 		roundTripMutex.Unlock()
 		if err != nil {
-			if p.inspection == nil && isTLSError(err) {
+			if p.legacyTLSCompatibility() && isTLSError(err) {
 				log.Printf("adding %s to ignored hosts", redacted.Redacted(host))
 				p.addTransparentHost(host)
 			}
@@ -638,6 +639,10 @@ func (p *Proxy) isLocalEndpoint(host string) bool {
 }
 
 // shouldMITM returns true if the host should be MITM'd.
+func (p *Proxy) legacyTLSCompatibility() bool {
+	return p.inspection == nil || p.inspection.LegacyTLSCompatibility
+}
+
 func (p *Proxy) shouldMITM(host string) bool {
 	p.transparentHostsMu.RLock()
 	defer p.transparentHostsMu.RUnlock()

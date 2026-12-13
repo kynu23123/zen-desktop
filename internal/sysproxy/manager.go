@@ -33,6 +33,8 @@ type Manager struct {
 	pacPort  int
 	server   *http.Server
 	listener net.Listener
+	pacURL   string
+	strict   bool
 	// systemProxySet is true from a successful setSystemProxy until a successful
 	// unsetSystemProxy, so that Clear retries a failed unset after the server is gone.
 	systemProxySet bool
@@ -59,13 +61,15 @@ func (m *Manager) SetPACPort(pacPort int) {
 	m.pacPort = pacPort
 }
 
+func (m *Manager) PACURL() string { return m.pacURL }
+
 // Set configures the system proxy to use the proxy server listening on the given port.
 func (m *Manager) Set(proxyPort int, userConfiguredExcludedHosts []string, route RouteFunc) error {
 	if route == nil {
 		return fmt.Errorf("route is nil")
 	}
 
-	pac := renderPac(proxyPort, userConfiguredExcludedHosts)
+	pac := RenderPAC(proxyPort, userConfiguredExcludedHosts, !m.strict)
 
 	actualPort, err := m.makeServer(pac, route)
 	if err != nil {
@@ -90,6 +94,7 @@ func (m *Manager) Set(proxyPort int, userConfiguredExcludedHosts []string, route
 		}
 		return err
 	}
+	m.pacURL = pacURL
 	m.systemProxySet = true
 
 	return nil
@@ -111,6 +116,7 @@ func (m *Manager) Clear() error {
 	unsetErr := m.unsetSystemProxy()
 	if unsetErr == nil {
 		m.systemProxySet = false
+		m.pacURL = ""
 	}
 	return errors.Join(closeErr, unsetErr)
 }
@@ -133,8 +139,23 @@ func (m *Manager) closeServer() error {
 // makeServer starts an HTTP server that serves the PAC file.
 // It returns the actual port the server is listening on, which may be different from the requested port if the latter is 0.
 func (m *Manager) makeServer(pac []byte, route RouteFunc) (int, error) {
+	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", m.pacPort))
+	if err != nil {
+		return -1, fmt.Errorf("listen: %v", err)
+	}
+	actualPort := listener.Addr().(*net.TCPAddr).Port
+	authority := listener.Addr().String()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/proxy.pac", func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != authority {
+			http.Error(w, "invalid PAC host", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		responsePAC := pac
 		if route(processPathForRequest(r)) == routing.Direct {
 			responsePAC = directPAC
@@ -145,11 +166,6 @@ func (m *Manager) makeServer(pac []byte, route RouteFunc) (int, error) {
 		w.Write(responsePAC)
 	})
 
-	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", m.pacPort))
-	if err != nil {
-		return -1, fmt.Errorf("listen: %v", err)
-	}
-	actualPort := listener.Addr().(*net.TCPAddr).Port
 	log.Printf("PAC server listening on port %d", actualPort)
 
 	// Assign the fields only once the listener is bound, so a failed bind does not

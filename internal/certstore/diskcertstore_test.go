@@ -280,8 +280,11 @@ type fakeCAStatusManager struct {
 	storage   config.KeyStorageType
 }
 
-func (m *fakeCAStatusManager) GetCAInstalled() bool      { return m.installed }
-func (m *fakeCAStatusManager) SetCAInstalled(value bool) { m.installed = value }
+func (m *fakeCAStatusManager) GetCAInstalled() bool { return m.installed }
+func (m *fakeCAStatusManager) SetCAInstalled(value bool) error {
+	m.installed = value
+	return nil
+}
 func (m *fakeCAStatusManager) GetKeyStorage() config.KeyStorageType {
 	if m.storage == "" {
 		return config.KeyStorageDisk

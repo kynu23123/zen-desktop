@@ -29,6 +29,7 @@ type BlockInfo struct {
 	Rule          string
 	FilterList    string
 	WhitelistPort int
+	Token         string
 }
 
 //go:embed blockpage.html
@@ -36,7 +37,7 @@ var blockPageTpl string
 
 var blockTmpl = template.Must(template.New("block").Parse(blockPageTpl))
 
-func (nr *NetworkRules) CreateBlockPageResponse(req *http.Request, appliedRules []rule.Rule, whitelistPort int) (*http.Response, error) {
+func (nr *NetworkRules) CreateBlockPageResponse(req *http.Request, appliedRules []rule.Rule, whitelistPort int, token string) (*http.Response, error) {
 	var rawRule, filterList string
 	if len(appliedRules) > 0 {
 		// ModifyReq currently returns at most one rule when shouldBlock is true.
@@ -55,6 +56,7 @@ func (nr *NetworkRules) CreateBlockPageResponse(req *http.Request, appliedRules 
 		Rule:          rawRule,
 		FilterList:    filterList,
 		WhitelistPort: whitelistPort,
+		Token:         token,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parse html template: %w", err)
@@ -63,6 +65,7 @@ func (nr *NetworkRules) CreateBlockPageResponse(req *http.Request, appliedRules 
 	h := make(http.Header)
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
 
 	return &http.Response{
 		StatusCode:    http.StatusOK,

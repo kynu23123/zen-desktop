@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -845,7 +846,7 @@ func (n *fakeNetworkRules) CreateBlockResponse(*http.Request) *http.Response { r
 func (n *fakeNetworkRules) CreateRedirectResponse(*http.Request, string) *http.Response {
 	return nil
 }
-func (n *fakeNetworkRules) CreateBlockPageResponse(*http.Request, []rule.Rule, int) (*http.Response, error) {
+func (n *fakeNetworkRules) CreateBlockPageResponse(*http.Request, []rule.Rule, int, string) (*http.Response, error) {
 	return nil, nil
 }
 func (n *fakeNetworkRules) Compact() {}
@@ -891,7 +892,9 @@ func (fakeObserver) OnFilterBlockCNAME(string, string, string, string, []rule.Ru
 
 type fakeWhitelist struct{}
 
-func (fakeWhitelist) GetPort() int { return 0 }
+func (fakeWhitelist) GetPort() int          { return 0 }
+func (fakeWhitelist) Issue(*url.URL) string { return "" }
+func (fakeWhitelist) Consume(*url.URL) bool { return false }
 
 // pageAccept is the Accept header a browser sends with a page load.
 const pageAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"

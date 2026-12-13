@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/irbis-sh/zen-desktop/internal/certstore"
 )
 
 type CertificateStatus struct {
@@ -52,6 +54,11 @@ func CheckCertificate(path string, now time.Time) CertificateStatus {
 		status.Status = "expired"
 	default:
 		status.Status = "validity_period_and_self_signature_ok"
+		if err := certstore.VerifyPublicRoot(cert, now); err == nil {
+			status.Trust = "verified_against_os_store"
+		} else {
+			status.Trust = "os_trust_not_verified"
+		}
 	}
 	return status
 }

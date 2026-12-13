@@ -1,12 +1,6 @@
 package main
 
-import (
-	"os"
-
-	"github.com/irbis-sh/zen-desktop/internal/process"
-)
-
-func profileDir() (string, error) { return os.UserCacheDir() }
+import "github.com/irbis-sh/zen-desktop/internal/process"
 
 func tcpSnapshot() ([]connectionEndpoint, error) {
 	rows, err := process.TCPSnapshot()

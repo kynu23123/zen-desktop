@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +23,19 @@ const help = `zenctl [-state DIRECTORY] COMMAND [options]
 Commands:
   status | dashboard | security check  [-dns 127.0.0.1:53] [-proxy 127.0.0.1:8079] [-ca public-ca.pem]
   config get | config set              [-retention-hours 0..168]
+  profile get | profile lists | profile rules-get
+  profile set                          -key KEY (-value VALUE | -file JSON) [-approve]
+  profile list-add                     -url HTTPS_URL -name NAME [-trusted -approve]
+  profile list-enable | list-disable | list-remove  -url URL
+  profile rules-set                    -file FILE -approve
+  cert status | cert install -approve | cert remove -approve
+  cert storage                         -value disk|hardware -approve
   dns serve                            -upstream IP:PORT [-listen 127.0.0.1:53]
-  proxy serve                          -allow-https-interception -ca-out FILE [-easylist] [-easyprivacy] [-youtube-prerolls] [-record-metadata] [-list FILE] [-port 8079] [-exclude DOMAIN]
+  proxy serve                          -allow-https-interception (-ca-out FILE | -use-zen-ca)
+                                       [-cache-only] [-profile JSON | -isolated] [-port PORT]
+                                       [-list FILE] [-easylist] [-easyprivacy] [-exclude DOMAIN]
+                                       [-youtube-prerolls] [-record-metadata] [-windows-system-proxy]
+  proxy system-status | proxy system-restore -approve
   connections list | connections watch [-history] [-hosting prefixes.json] [-interval 2s]
   privacy scores                       [-catalog trackers.json] [-events sanitized.json]
   rules list
@@ -40,6 +50,8 @@ Commands:
   companion serve                      -origin chrome-extension://ID [-listen 127.0.0.1:8765] [-cosmetic selectors.json]
   bandwidth
   assistant explain                    -domain DOMAIN [-app ID] [-local-runtime PATH -local-model PATH -approve]
+Profile keys: proxy.port, proxy.pac-port, proxy.ignored-hosts, routing, dns.server,
+dns.custom-url, dns.system-domains, locale, backend.youtube-prerolls, backend.record-metadata.
 JSON is written to stdout. Watch and serve use newline-delimited JSON.
 Exit codes: 0 success, 1 operation failed, 2 invalid usage.
 `
@@ -80,14 +92,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	custom := *path != ""
+	store := forkbackend.Store{Dir: *path}
 	if !custom {
-		base, err := profileDir()
+		var err error
+		store, err = forkbackend.DefaultStore()
 		if err != nil {
-			return report(stderr, fmt.Errorf("locate user configuration: %w", err))
+			return report(stderr, err)
 		}
-		*path = filepath.Join(base, "ZenFork", "Backend")
 	}
-	c := cli{state: forkbackend.Store{Dir: *path}, customState: custom, out: stdout}
+	c := cli{state: store, customState: custom, out: stdout}
 	err = c.dispatch(ctx, args)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprint(stdout, help)
@@ -112,6 +125,12 @@ func (c cli) dispatch(ctx context.Context, args []string) error {
 		}
 		action, args = args[0], args[1:]
 	}
+	switch group {
+	case "profile":
+		return c.profile(action, args)
+	case "cert":
+		return c.certificate(action, args)
+	}
 	switch group + " " + action {
 	case "status ", "dashboard ", "security check":
 		return c.dashboard(ctx, args, now)
@@ -121,6 +140,8 @@ func (c cli) dispatch(ctx context.Context, args []string) error {
 		return c.dns(ctx, args)
 	case "proxy serve":
 		return c.proxy(ctx, args)
+	case "proxy system-status", "proxy system-restore":
+		return c.systemProxy(action, args)
 	case "connections list", "connections watch":
 		return c.connections(ctx, args, action)
 	case "privacy scores":

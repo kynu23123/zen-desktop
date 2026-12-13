@@ -23,8 +23,8 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// filterActionObserver observes filter events.
-type filterActionObserver interface {
+// ActionObserver observes filter events.
+type ActionObserver interface {
 	OnFilterBlock(method, url, referer string, rules []rule.Rule, processInfo process.Info)
 	OnFilterRedirect(method, url, to, referer string, rules []rule.Rule, processInfo process.Info)
 	OnFilterModify(method, url, referer string, rules []rule.Rule, processInfo process.Info)
@@ -44,7 +44,7 @@ type networkRules interface {
 	MatchCNAMEs(req *http.Request, names []string) (name string, r rule.Rule, ok bool)
 	CreateBlockResponse(req *http.Request) *http.Response
 	CreateRedirectResponse(req *http.Request, to string) *http.Response
-	CreateBlockPageResponse(req *http.Request, appliedRules []rule.Rule, whitelistPort int) (*http.Response, error)
+	CreateBlockPageResponse(req *http.Request, appliedRules []rule.Rule, whitelistPort int, token string) (*http.Response, error)
 	Compact()
 }
 
@@ -56,6 +56,8 @@ type documentInjector interface {
 
 type whitelistSrv interface {
 	GetPort() int
+	Issue(*url.URL) string
+	Consume(*url.URL) bool
 }
 
 // Filter is capable of parsing Adblock-style filter lists and hosts rules and matching URLs against them.
@@ -65,7 +67,7 @@ type Filter struct {
 	networkRules    networkRules
 	injector        documentInjector
 	filterListStore filterListStore
-	actionObserver  filterActionObserver
+	actionObserver  ActionObserver
 	whitelistSrv    whitelistSrv
 
 	// seenRules holds hashes of the network rules parsed so far, so a rule
@@ -83,7 +85,7 @@ var (
 )
 
 // NewFilter creates and initializes a new filter.
-func NewFilter(networkRules networkRules, injector documentInjector, filterListStore filterListStore, actionObserver filterActionObserver, whitelistSrv whitelistSrv) (*Filter, error) {
+func NewFilter(networkRules networkRules, injector documentInjector, filterListStore filterListStore, actionObserver ActionObserver, whitelistSrv whitelistSrv) (*Filter, error) {
 	if filterListStore == nil {
 		return nil, errors.New("filterListStore is nil")
 	}
@@ -93,12 +95,7 @@ func NewFilter(networkRules networkRules, injector documentInjector, filterListS
 	return newFilter(networkRules, injector, filterListStore, actionObserver, whitelistSrv)
 }
 
-// NewLocalFilter supports text readers only and cannot fetch remote lists or start a whitelist service.
-func NewLocalFilter(networkRules networkRules, injector documentInjector, actionObserver filterActionObserver) (*Filter, error) {
-	return newFilter(networkRules, injector, nil, actionObserver, nil)
-}
-
-func newFilter(networkRules networkRules, injector documentInjector, filterListStore filterListStore, actionObserver filterActionObserver, whitelistSrv whitelistSrv) (*Filter, error) {
+func newFilter(networkRules networkRules, injector documentInjector, filterListStore filterListStore, actionObserver ActionObserver, whitelistSrv whitelistSrv) (*Filter, error) {
 	if actionObserver == nil {
 		return nil, errors.New("actionObserver is nil")
 	}
@@ -414,20 +411,18 @@ func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*ht
 
 	appliedRules, shouldBlock, newURL := f.networkRules.ModifyReq(req)
 	if shouldBlock {
+		if f.whitelistSrv != nil && req.Method == http.MethodGet && fetchmeta.IsUserNavigation(req) && f.whitelistSrv.Consume(req.URL) {
+			return nil, nil
+		}
 		f.actionObserver.OnFilterBlock(req.Method, initialURL, req.Header.Get("Referer"), appliedRules, processInfo)
-
-		if f.whitelistSrv != nil && fetchmeta.IsUserNavigation(req) {
-			port := f.whitelistSrv.GetPort()
-			if port <= 0 {
-				log.Printf("whitelist server not ready, falling back to simple block response for %q", redacted.Redacted(req.URL))
-				return f.networkRules.CreateBlockResponse(req), nil
+		if f.whitelistSrv != nil && req.Method == http.MethodGet && fetchmeta.IsUserNavigation(req) {
+			if token := f.whitelistSrv.Issue(req.URL); token != "" {
+				res, err := f.networkRules.CreateBlockPageResponse(req, appliedRules, f.whitelistSrv.GetPort(), token)
+				if err != nil {
+					return nil, fmt.Errorf("create block page response: %w", err)
+				}
+				return res, nil
 			}
-
-			res, err := f.networkRules.CreateBlockPageResponse(req, appliedRules, f.whitelistSrv.GetPort())
-			if err != nil {
-				return nil, fmt.Errorf("create block page response: %v", err)
-			}
-			return res, nil
 		}
 		return f.networkRules.CreateBlockResponse(req), nil
 	}

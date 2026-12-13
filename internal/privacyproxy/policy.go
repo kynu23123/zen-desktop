@@ -1,4 +1,4 @@
-package headlessproxy
+package privacyproxy
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/proxy"
 )
 
-type proxyPolicy struct {
+type Policy struct {
 	filter *filter.Filter
 	store  *forkbackend.Store
 	state  atomic.Pointer[forkbackend.State]
@@ -25,8 +25,8 @@ type proxyPolicy struct {
 
 type requestDecisionKey struct{}
 
-func newProxyPolicy(f *filter.Filter, store *forkbackend.Store, record bool) (*proxyPolicy, error) {
-	p := &proxyPolicy{filter: f, store: store}
+func New(f *filter.Filter, store *forkbackend.Store, record bool) (*Policy, error) {
+	p := &Policy{filter: f, store: store}
 	if store == nil {
 		return p, nil
 	}
@@ -41,7 +41,7 @@ func newProxyPolicy(f *filter.Filter, store *forkbackend.Store, record bool) (*p
 	return p, nil
 }
 
-func (p *proxyPolicy) run(ctx context.Context) {
+func (p *Policy) Run(ctx context.Context) {
 	if p.store == nil {
 		return
 	}
@@ -58,7 +58,7 @@ func (p *proxyPolicy) run(ctx context.Context) {
 	}
 }
 
-func (p *proxyPolicy) refresh() {
+func (p *Policy) refresh() {
 	now := time.Now().UTC()
 	var events []forkbackend.Event
 	for len(p.events) > 0 && len(events) < cap(p.events) {
@@ -83,7 +83,7 @@ func (p *proxyPolicy) refresh() {
 	}
 }
 
-func (p *proxyPolicy) HandleRequest(req *http.Request, info process.Info) (*http.Response, error) {
+func (p *Policy) HandleRequest(req *http.Request, info process.Info) (*http.Response, error) {
 	domain, err := forkbackend.Domain(req.URL.Hostname())
 	app := appName(info)
 	if st := p.state.Load(); st != nil && err == nil {
@@ -99,27 +99,31 @@ func (p *proxyPolicy) HandleRequest(req *http.Request, info process.Info) (*http
 		}
 	}
 	response, filterErr := p.filter.HandleRequest(req, info)
-	if err == nil && response != nil && response.StatusCode == http.StatusForbidden {
+	if err == nil && response != nil && (response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusOK) {
 		p.record(forkbackend.Event{App: app, Domain: domain, Outcome: "blocked"})
 	}
 	return response, filterErr
 }
 
-func (p *proxyPolicy) HandleResponse(req *http.Request, res *http.Response, info process.Info) error {
+func (p *Policy) HandleResponse(req *http.Request, res *http.Response, info process.Info) error {
 	if req.Context().Value(requestDecisionKey{}) == true {
 		return nil
 	}
 	return p.filter.HandleResponse(req, res, info)
 }
 
-func (p *proxyPolicy) HandleCNAMEs(req *http.Request, names func() []string, info process.Info) *http.Response {
+func (p *Policy) HandleCNAMEs(req *http.Request, names func() []string, info process.Info) *http.Response {
 	if req.Context().Value(requestDecisionKey{}) == true {
 		return nil
 	}
-	return p.filter.HandleCNAMEs(req, names, info)
+	response := p.filter.HandleCNAMEs(req, names, info)
+	if domain, err := forkbackend.Domain(req.URL.Hostname()); response != nil && err == nil {
+		p.record(forkbackend.Event{App: appName(info), Domain: domain, Outcome: "blocked"})
+	}
+	return response
 }
 
-func (p *proxyPolicy) observe(o proxy.ResponseObservation) {
+func (p *Policy) Observe(o proxy.ResponseObservation) {
 	domain, err := forkbackend.Domain(o.Host)
 	if err != nil {
 		return
@@ -131,7 +135,7 @@ func (p *proxyPolicy) observe(o proxy.ResponseObservation) {
 	p.record(event)
 }
 
-func (p *proxyPolicy) record(e forkbackend.Event) {
+func (p *Policy) record(e forkbackend.Event) {
 	st := p.state.Load()
 	if p.events == nil || st == nil || st.Config.RetentionHours == 0 {
 		return
