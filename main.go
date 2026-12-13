@@ -32,6 +32,7 @@ func main() {
 	startOnDomReady := flag.Bool("start", false, "Start the service when DOM is ready")
 	startHidden := flag.Bool("hidden", false, "Start the application in hidden mode")
 	uninstallCA := flag.Bool("uninstall-ca", false, "Uninstall the CA and exit")
+	allowHTTPSInterception := flag.Bool("allow-https-interception", false, "Consent to the legacy proxy decrypting HTTPS and installing a local root CA for this run")
 	flag.Parse()
 
 	err := logger.SetupLogger()
@@ -45,7 +46,7 @@ func main() {
 		log.Fatalf("failed to load config: %v", err)
 	}
 
-	app, err := app.NewApp(constants.AppName, appConfig, *startOnDomReady)
+	app, err := app.NewApp(constants.AppName, appConfig, *startOnDomReady, *allowHTTPSInterception)
 	if err != nil {
 		log.Fatalf("failed to create app: %v", err)
 	}

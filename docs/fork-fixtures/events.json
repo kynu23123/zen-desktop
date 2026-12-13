@@ -1,0 +1,5 @@
+[
+  {"app":"browser.exe","domain":"tracker.example"},
+  {"app":"browser.exe","domain":"site.example"},
+  {"app":"reader.exe","domain":"site.example"}
+]

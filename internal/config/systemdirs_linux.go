@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	appFolderName = constants.AppNameLowercase
+	appFolderName = constants.ForkStateNameLowercase
 )
 
 // On Linux, we use the XDG Base Directory Specification:

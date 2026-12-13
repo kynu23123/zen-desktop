@@ -24,6 +24,11 @@ import (
 // Set at compile time using ldflags (see the prod-noupdate task in the /tasks/build directory).
 var NoSelfUpdate = "false"
 
+// The upstream update channel distributes upstream binaries, not this fork.
+const forkUpdatesDisabled = true
+
+func Disabled() bool { return forkUpdatesDisabled || NoSelfUpdate == "true" }
+
 const (
 	// releaseTrack is the release track to follow for updates. It currently only takes the value "stable".
 	releaseTrack = "stable"
@@ -64,8 +69,8 @@ type SelfUpdater struct {
 
 // NewSelfUpdater returns nil if the app should not self-update.
 func NewSelfUpdater(appConfig *config.Config, eventsEmitter eventsEmitter) (*SelfUpdater, error) {
-	if NoSelfUpdate == "true" {
-		log.Printf("NoSelfUpdate=true; self-updates disabled")
+	if Disabled() {
+		log.Printf("self-updates disabled")
 		return nil, nil
 	}
 

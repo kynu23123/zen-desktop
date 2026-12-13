@@ -51,7 +51,7 @@ const caFolderName = "Certs"
 
 // hardwareKeyName is the keychain application tag of the root's hardware key. The bundle
 // identifier is the natural namespace for it.
-const hardwareKeyName = "net.zenprivacy.zen.rootca"
+const hardwareKeyName = "net.zenprivacy.zen.fork.rootca"
 
 // https://github.com/golang/go/issues/24652#issuecomment-399826583
 var trustSettings []interface{}

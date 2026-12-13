@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	appFolderName = constants.AppName
+	appFolderName = constants.ForkStateName
 	configDirName = "Config"
 )
 

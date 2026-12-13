@@ -14,7 +14,7 @@ import (
 // More on the logging setup in README.md.
 
 func SetupLogger() error {
-	logsDir, err := getLogsDir(constants.AppName)
+	logsDir, err := getLogsDir(constants.ForkStateName)
 	if err != nil {
 		return fmt.Errorf("get logs directory: %w", err)
 	}

@@ -1,9 +1,11 @@
 package constants
 
 const (
-	AppName          = "Zen"
-	AppNameLowercase = "zen"
-	OrgName          = "Irbis"
+	AppName                = "Zen"
+	AppNameLowercase       = "zen"
+	ForkStateName          = "ZenFork"
+	ForkStateNameLowercase = "zen-fork"
+	OrgName                = "Irbis"
 
 	// LocalEndpointHost is the hostname the proxy answers for itself, serving
 	// injected page assets. It is a real registrable name rather than a

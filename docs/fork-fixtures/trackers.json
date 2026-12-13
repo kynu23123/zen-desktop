@@ -1,0 +1,8 @@
+[
+  {
+    "domain": "tracker.example",
+    "organization": "Example Fixture",
+    "category": "analytics",
+    "source": "synthetic CLI fixture"
+  }
+]

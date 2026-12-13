@@ -48,7 +48,7 @@ import (
 const caFolderName = "Certs"
 
 // hardwareKeyName names the root's hardware key in the per-user store of the key storage provider.
-const hardwareKeyName = "Zen Root CA"
+const hardwareKeyName = "Zen Fork Root CA"
 
 var firefoxProfiles = []string{os.Getenv("USERPROFILE") + "\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles"}
 

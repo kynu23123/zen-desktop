@@ -44,13 +44,14 @@ type App struct {
 	// startupDone is closed once the application has fully started.
 	// It ensures that all dependencies are fully initialized
 	// before frontend-bound methods can use them.
-	startupDone        chan struct{}
-	startOnDomReady    bool
-	config             *config.Config
-	frontendEvents     *frontendEvents
-	proxy              *proxy.Proxy
-	proxyOn            bool
-	systemProxyManager *sysproxy.Manager
+	startupDone            chan struct{}
+	startOnDomReady        bool
+	allowHTTPSInterception bool
+	config                 *config.Config
+	frontendEvents         *frontendEvents
+	proxy                  *proxy.Proxy
+	proxyOn                bool
+	systemProxyManager     *sysproxy.Manager
 	// proxyMu ensures that proxy is only started or stopped once at a time.
 	proxyMu sync.Mutex
 	// buildAbort cancels the in-flight filter build; nil when no build is
@@ -93,7 +94,7 @@ type App struct {
 }
 
 // NewApp initializes the app.
-func NewApp(name string, appConfig *config.Config, startOnDomReady bool) (*App, error) {
+func NewApp(name string, appConfig *config.Config, startOnDomReady, allowHTTPSInterception bool) (*App, error) {
 	if name == "" {
 		return nil, errors.New("name is empty")
 	}
@@ -118,13 +119,14 @@ func NewApp(name string, appConfig *config.Config, startOnDomReady bool) (*App, 
 	systemProxyManager := sysproxy.NewManager(appConfig.GetPACPort())
 
 	return &App{
-		name:               name,
-		startupDone:        make(chan struct{}),
-		config:             appConfig,
-		certStore:          certStore,
-		startOnDomReady:    startOnDomReady,
-		systemProxyManager: systemProxyManager,
-		filterListStore:    filterListStore,
+		name:                   name,
+		startupDone:            make(chan struct{}),
+		config:                 appConfig,
+		certStore:              certStore,
+		startOnDomReady:        startOnDomReady,
+		allowHTTPSInterception: allowHTTPSInterception,
+		systemProxyManager:     systemProxyManager,
+		filterListStore:        filterListStore,
 	}, nil
 }
 
@@ -198,6 +200,11 @@ func (a *App) BeforeClose(ctx context.Context) bool {
 // StartProxy starts the proxy.
 func (a *App) StartProxy() (err error) {
 	<-a.startupDone
+	if !a.allowHTTPSInterception {
+		err := errors.New("legacy proxy requires --allow-https-interception to install a local root CA and decrypt HTTPS; use zenctl dns serve for DNS-only protection")
+		a.frontendEvents.OnProxyStartError(err)
+		return err
+	}
 	defer func() {
 		// You might see this pattern both in this file and throughout the application.
 		// It is used in functions that get called by the frontend, in which case we cannot log the error at the caller level.
@@ -677,7 +684,7 @@ func (a *App) ImportCustomFilterLists() (bool, error) {
 }
 
 func (a *App) IsNoSelfUpdate() bool {
-	return selfupdate.NoSelfUpdate == "true"
+	return selfupdate.Disabled()
 }
 
 func (a *App) OnSecondInstanceLaunch(secondInstanceData options.SecondInstanceData) {

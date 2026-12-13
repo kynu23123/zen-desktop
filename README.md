@@ -27,6 +27,10 @@ Edward Snowden, Permanent Record
 
 Zen is an open-source system-wide ad-blocker and privacy guard for Windows, macOS, and Linux. It works by setting up a proxy that intercepts HTTP requests from all applications, and blocks those serving ads, tracking scripts that monitor your behavior, malware, and other unwanted content. By operating at the system level, Zen can protect against threats that browser extensions cannot, such as trackers embedded in desktop applications and operating system components. Zen comes with many pre-installed filters, but also allows you to easily add hosts files and EasyList-style filters, enabling you to tailor your protection to your specific needs.
 
+### Fork backend
+
+This branch adds a Windows-focused headless backend and the `zenctl` command. See the [backend guide](docs/fork-backend.md) for DNS-only setup, commands, and current coverage. The download links below refer to upstream Zen releases.
+
 ## Downloads
 
 During the first run, Zen will prompt you to install a root certificate. This is required for Zen to be able to intercept and modify HTTPS requests. This certificate is generated locally and never leaves your device. For details on how this works and the steps we take to secure it, see our [security architecture](https://docs.irbis.sh/docs/zen/explanation/security-architecture/).

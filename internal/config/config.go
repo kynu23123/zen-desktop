@@ -575,9 +575,9 @@ func GetCacheDir() (string, error) {
 	var appName string
 	switch runtime.GOOS {
 	case "darwin", "windows":
-		appName = constants.AppName
+		appName = constants.ForkStateName
 	case "linux":
-		appName = constants.AppNameLowercase
+		appName = constants.ForkStateNameLowercase
 	default:
 		panic("unsupported platform")
 	}

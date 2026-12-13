@@ -34,7 +34,7 @@ const (
 	// keyFilename is the name of the file containing the root CA key.
 	keyFilename = "rootCA-key.pem"
 	// certCommonName is the common name for the root CA certificate.
-	certCommonName = "Zen Personal CA"
+	certCommonName = "Zen Fork Personal CA"
 )
 
 type CAStatusManager interface {

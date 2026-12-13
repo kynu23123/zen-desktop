@@ -6,4 +6,4 @@ package constants
 // This should be overridden at build time using ldflags:
 // -ldflags "-X 'github.com/irbis-sh/zen-desktop/internal/constants.InstanceID=<uuid>'"
 // If not overridden, falls back to a default UUID.
-var InstanceID = "a7bad8a9-cadb-4ae9-86b3-2e9e81049cb8"
+var InstanceID = "61d8cb1b-f967-47b5-a99a-b03cf5a2164b"

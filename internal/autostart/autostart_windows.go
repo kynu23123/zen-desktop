@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	regKey  = constants.AppName
+	regKey  = constants.ForkStateName
 	regPath = `SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
 )
 
