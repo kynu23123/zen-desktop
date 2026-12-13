@@ -50,6 +50,9 @@ func renderPac(proxyPort int, userConfiguredExcludedHosts []string) []byte {
 
 // buildExcludedHosts returns a list of hosts that should be excluded from being proxied.
 // It combines common, platform-specific, and user-configured excluded hosts.
+// ExcludedHosts returns the upstream common and platform-specific exclusions.
+func ExcludedHosts() []string { return buildExcludedHosts(nil) }
+
 func buildExcludedHosts(userConfiguredExcludedHosts []string) []string {
 	var excludedHosts []string
 

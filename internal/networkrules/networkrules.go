@@ -13,6 +13,7 @@ import (
 )
 
 type NetworkRules struct {
+	blockingOnly   bool
 	primaryStore   *ruleStore[*rule.Rule]
 	exceptionStore *ruleStore[*exceptionrule.ExceptionRule]
 	// interner is nil after Compact.
@@ -25,6 +26,13 @@ func New() *NetworkRules {
 		exceptionStore: newRuleStore[*exceptionrule.ExceptionRule](),
 		interner:       rule.NewModifierInterner(),
 	}
+}
+
+// NewBlocking loads only block and exception rules, without request or response rewrites.
+func NewBlocking() *NetworkRules {
+	nr := New()
+	nr.blockingOnly = true
+	return nr
 }
 
 func (nr *NetworkRules) ModifyReq(req *http.Request) (appliedRules []rule.Rule, shouldBlock bool, newURL string) {

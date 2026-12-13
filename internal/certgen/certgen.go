@@ -45,7 +45,12 @@ func NewCertGenerator(certStore certStore, orgName string) (*CertGenerator, erro
 		return nil, fmt.Errorf("get CA: %w", err)
 	}
 
-	return newCertGenerator(ca, orgName, time.Now), nil
+	return NewFromCA(ca, orgName), nil
+}
+
+// NewFromCA creates a leaf issuer from an already validated CA.
+func NewFromCA(ca certstore.CA, orgName string) *CertGenerator {
+	return newCertGenerator(ca, orgName, time.Now)
 }
 
 func newCertGenerator(ca certstore.CA, orgName string, now func() time.Time) *CertGenerator {

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/netip"
 	"os"
@@ -21,9 +22,10 @@ import (
 
 const help = `zenctl [-state DIRECTORY] COMMAND [options]
 Commands:
-  status | dashboard | security check  [-dns 127.0.0.1:53] [-ca public-ca.pem]
+  status | dashboard | security check  [-dns 127.0.0.1:53] [-proxy 127.0.0.1:8079] [-ca public-ca.pem]
   config get | config set              [-retention-hours 0..168]
   dns serve                            -upstream IP:PORT [-listen 127.0.0.1:53]
+  proxy serve                          -allow-https-interception -ca-out FILE (-easylist | -list FILE) [-port 8079] [-exclude DOMAIN]
   connections list | connections watch [-history] [-hosting prefixes.json] [-interval 2s]
   privacy scores                       [-catalog trackers.json] [-events sanitized.json]
   rules list
@@ -52,6 +54,8 @@ type cli struct {
 }
 
 func main() {
+	// Upstream development logs can include URLs. The CLI emits its own JSON status.
+	log.SetOutput(io.Discard)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
@@ -114,6 +118,8 @@ func (c cli) dispatch(ctx context.Context, args []string) error {
 		return c.config(args, action, now)
 	case "dns serve":
 		return c.dns(ctx, args)
+	case "proxy serve":
+		return c.proxy(ctx, args)
 	case "connections list", "connections watch":
 		return c.connections(ctx, args, action)
 	case "privacy scores":

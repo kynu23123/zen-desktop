@@ -1,6 +1,7 @@
 package networkrules
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -66,6 +67,9 @@ func (nr *NetworkRules) ParseRule(rawRule string, filterName *string) (isExcepti
 				return false, fmt.Errorf("parse modifiers: %v", err)
 			}
 		}
+		if nr.blockingOnly && !r.Rule.IsBlockRule() {
+			return false, errors.New("exception for a rewrite modifier is disabled")
+		}
 		if err := nr.exceptionStore.Insert(pattern, r); err != nil {
 			return false, fmt.Errorf("insert exception rule: %w", err)
 		}
@@ -83,6 +87,9 @@ func (nr *NetworkRules) ParseRule(rawRule string, filterName *string) (isExcepti
 		if err := nr.interner.Parse(r, rawModifiers); err != nil {
 			return false, fmt.Errorf("parse modifiers: %v", err)
 		}
+	}
+	if nr.blockingOnly && !r.IsBlockRule() {
+		return false, errors.New("rewrite modifiers are disabled")
 	}
 	if err := nr.primaryStore.Insert(pattern, r); err != nil {
 		return false, fmt.Errorf("insert rule: %w", err)

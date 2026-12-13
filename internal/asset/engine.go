@@ -26,11 +26,12 @@ const (
 
 // Engine handles rule ingestion, HTML injection, and asset resolution.
 type Engine struct {
-	scriptlets  *scriptlet.Injector
-	cosmetic    *cosmetic.Injector
-	cssRules    *cssrule.Injector
-	jsRules     *jsrule.Injector
-	extendedCSS *extendedcss.Injector
+	cosmeticOnly bool
+	scriptlets   *scriptlet.Injector
+	cosmetic     *cosmetic.Injector
+	cssRules     *cssrule.Injector
+	jsRules      *jsrule.Injector
+	extendedCSS  *extendedcss.Injector
 
 	scriptletsURL  string
 	jsRuleURL      string
@@ -72,6 +73,11 @@ func NewEngine(host string) (*Engine, error) {
 	}, nil
 }
 
+// NewCosmeticEngine limits HTML injection to CSS hiding styles.
+func NewCosmeticEngine(host string) *Engine {
+	return &Engine{cosmeticOnly: true, cosmetic: cosmetic.NewInjector(), cosmeticCSSURL: "https://" + host + cosmeticCSSPath}
+}
+
 // AddRule attempts to add a non-network rule. Returns handled=true if consumed.
 func (e *Engine) AddRule(rule string, filterListTrusted bool) (handled bool, err error) {
 	// Every marker handled below contains '#', and most lines are network
@@ -81,6 +87,12 @@ func (e *Engine) AddRule(rule string, filterListTrusted bool) (handled bool, err
 		return false, nil
 	}
 
+	if e.cosmeticOnly {
+		if !cosmetic.IsRule(rule) {
+			return false, nil
+		}
+		return true, e.cosmetic.AddRule(rule)
+	}
 	switch {
 	case scriptlet.RuleRegex.MatchString(rule):
 		if err := e.scriptlets.AddRule(rule, filterListTrusted); err != nil {
@@ -113,7 +125,17 @@ func (e *Engine) AddRule(rule string, filterListTrusted bool) (handled bool, err
 }
 
 // Inject appends asset tags for the matching hostname into HTML responses.
-func (e *Engine) Inject(_ *http.Request, res *http.Response) error {
+func (e *Engine) Inject(req *http.Request, res *http.Response) error {
+	if e.cosmeticOnly {
+		if req == nil || req.URL == nil || len(e.cosmetic.GetAsset(req.URL.Hostname())) == 0 {
+			return nil
+		}
+		nonce := csp.NewNonce()
+		if err := csp.PatchHeadersBatch(res, []csp.PatchOperation{{Nonce: nonce, Kind: csp.Style, ResourceURL: e.cosmeticCSSURL}}); err != nil {
+			return fmt.Errorf("patch style policy: %w", err)
+		}
+		return httprewrite.AppendHTMLHeadContents(res, []byte(styleTag(e.cosmeticCSSURL, nonce)))
+	}
 	scriptletsNonce := csp.NewNonce()
 	jsRuleNonce := csp.NewNonce()
 	extendedCSSNonce := csp.NewNonce()
@@ -147,6 +169,9 @@ func (e *Engine) Inject(_ *http.Request, res *http.Response) error {
 
 // assetBytes returns the asset content for a hostname and asset path.
 func (e *Engine) assetBytes(hostname, path string) ([]byte, error) {
+	if e.cosmeticOnly && path != cosmeticCSSPath {
+		return nil, nil
+	}
 	switch path {
 	case cosmeticCSSPath:
 		return e.cosmetic.GetAsset(hostname), nil

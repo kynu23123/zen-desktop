@@ -49,8 +49,14 @@ type filter interface {
 // [routing.Filter] and forwards the rest unchanged, without MITM.
 type RouteFunc func(processPath string) routing.Route
 
+// InspectionPolicy enables the headless proxy's explicit host exclusions.
+type InspectionPolicy struct {
+	BypassHost func(string) bool
+}
+
 // Proxy is a forward HTTP/HTTPS proxy that can filter requests.
 type Proxy struct {
+	inspection         *InspectionPolicy
 	filter             filter
 	certGenerator      certGenerator
 	port               int
@@ -79,7 +85,7 @@ type Proxy struct {
 // With resolver nil, the OS resolves every host. cnames, when set, returns an upstream
 // host's CNAME chain, which the filter then checks. With route nil, every
 // request is filtered.
-func NewProxy(filter filter, certGenerator certGenerator, port int, route RouteFunc, localHost string, localHandler http.Handler, resolver *net.Resolver, cnames func(ctx context.Context, host string) []string) (*Proxy, error) {
+func NewProxy(filter filter, certGenerator certGenerator, port int, route RouteFunc, localHost string, localHandler http.Handler, resolver *net.Resolver, cnames func(ctx context.Context, host string) []string, inspection ...InspectionPolicy) (*Proxy, error) {
 	if filter == nil {
 		return nil, errors.New("filter is nil")
 	}
@@ -100,6 +106,12 @@ func NewProxy(filter filter, certGenerator certGenerator, port int, route RouteF
 		cnames:        cnames,
 	}
 
+	if len(inspection) > 1 {
+		return nil, errors.New("more than one proxy inspection policy")
+	}
+	if len(inspection) == 1 {
+		p.inspection = &inspection[0]
+	}
 	p.netDialer = &net.Dialer{
 		Timeout:   dialTimeout,
 		KeepAlive: dialKeepAlive,
@@ -215,6 +227,16 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	shouldFilter := p.route == nil || p.route(processInfo.ExecutablePath) == routing.Filter
 
+	if p.inspection != nil && p.inspection.BypassHost != nil {
+		host := r.URL.Hostname()
+		if r.Method == http.MethodConnect {
+			host, _, _ = net.SplitHostPort(r.Host)
+		}
+		if !p.isLocalEndpoint(host) && p.inspection.BypassHost(host) {
+			shouldFilter = false
+		}
+	}
+
 	if r.Method == http.MethodConnect {
 		p.proxyConnect(w, r, processInfo, shouldFilter)
 	} else {
@@ -328,6 +350,10 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 		return
 	}
 	defer clientConn.Close()
+	if p.inspection != nil {
+		stop := context.AfterFunc(connReq.Context(), func() { clientConn.Close() })
+		defer stop()
+	}
 
 	host, _, err := net.SplitHostPort(connReq.Host)
 	if err != nil {
@@ -375,7 +401,7 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 		tlsClientConn = clientConn
 		upstream      = p.requestTransport
 	)
-	if !isLocal {
+	if !isLocal && p.inspection == nil {
 		hello, err := readClientHello(clientConn)
 		tlsClientConn = newReplayConn(clientConn, hello)
 		// A read error needs no handling here: the handshake below reads the same bytes
@@ -397,8 +423,17 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 	// The local endpoint is exempt: an entry for it is dead weight (isLocal
 	// overrides transparentHosts), and because the endpoint never stops being
 	// MITM'd, repeated failures would keep appending it without bound.
-	if err := tlsConn.HandshakeContext(context.Background()); err != nil {
-		if !isLocal && isTLSError(err) {
+	handshakeCtx := context.Background()
+	var cancelHandshake context.CancelFunc
+	if p.inspection != nil {
+		handshakeCtx, cancelHandshake = context.WithTimeout(connReq.Context(), tlsHandshakeTimeout)
+	}
+	handshakeErr := tlsConn.HandshakeContext(handshakeCtx)
+	if cancelHandshake != nil {
+		cancelHandshake()
+	}
+	if err := handshakeErr; err != nil {
+		if p.inspection == nil && !isLocal && isTLSError(err) {
 			log.Printf("adding %s to ignored hosts", redacted.Redacted(host))
 			p.addTransparentHost(host)
 		}
@@ -437,6 +472,10 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 // connectHandler returns an http.Handler that processes requests on a CONNECT-tunnelled TLS connection.
 func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleConnListener, processInfo process.Info, upstream http.RoundTripper) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if p.inspection != nil && (req.Method == http.MethodConnect || req.URL.IsAbs() || !sameTLSAuthority(req.Host, connReq.Host)) {
+			http.Error(w, "request authority does not match HTTPS tunnel", http.StatusMisdirectedRequest)
+			return
+		}
 		req.URL.Host = connReq.Host
 		req.URL.Scheme = "https"
 		req.RequestURI = ""
@@ -509,7 +548,7 @@ func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleCon
 		roundTripDone = true
 		roundTripMutex.Unlock()
 		if err != nil {
-			if isTLSError(err) {
+			if p.inspection == nil && isTLSError(err) {
 				log.Printf("adding %s to ignored hosts", redacted.Redacted(host))
 				p.addTransparentHost(host)
 			}
@@ -546,6 +585,18 @@ func (p *Proxy) filterRequest(req *http.Request, processInfo process.Info) *http
 }
 
 // isLocalEndpoint reports whether host names the proxy's own local endpoint.
+func sameTLSAuthority(request, tunnel string) bool {
+	expectedHost, expectedPort, err := net.SplitHostPort(tunnel)
+	if err != nil {
+		return false
+	}
+	host, port, err := net.SplitHostPort(request)
+	if err != nil {
+		host, port = request, "443"
+	}
+	return strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(expectedHost, ".")) && port == expectedPort
+}
+
 func (p *Proxy) isLocalEndpoint(host string) bool {
 	return p.localHandler != nil && strings.EqualFold(host, p.localHost)
 }

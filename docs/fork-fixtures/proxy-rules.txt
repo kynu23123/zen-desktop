@@ -1,0 +1,3 @@
+! Synthetic rules for a local proxy test.
+||example.test/sponsored.js
+example.test##.sponsor

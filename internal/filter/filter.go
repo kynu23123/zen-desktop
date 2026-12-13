@@ -84,6 +84,21 @@ var (
 
 // NewFilter creates and initializes a new filter.
 func NewFilter(networkRules networkRules, injector documentInjector, filterListStore filterListStore, actionObserver filterActionObserver, whitelistSrv whitelistSrv) (*Filter, error) {
+	if filterListStore == nil {
+		return nil, errors.New("filterListStore is nil")
+	}
+	if whitelistSrv == nil {
+		return nil, errors.New("whitelistSrv is nil")
+	}
+	return newFilter(networkRules, injector, filterListStore, actionObserver, whitelistSrv)
+}
+
+// NewLocalFilter supports text readers only and cannot fetch remote lists or start a whitelist service.
+func NewLocalFilter(networkRules networkRules, injector documentInjector, actionObserver filterActionObserver) (*Filter, error) {
+	return newFilter(networkRules, injector, nil, actionObserver, nil)
+}
+
+func newFilter(networkRules networkRules, injector documentInjector, filterListStore filterListStore, actionObserver filterActionObserver, whitelistSrv whitelistSrv) (*Filter, error) {
 	if actionObserver == nil {
 		return nil, errors.New("actionObserver is nil")
 	}
@@ -92,12 +107,6 @@ func NewFilter(networkRules networkRules, injector documentInjector, filterListS
 	}
 	if injector == nil {
 		return nil, errors.New("injector is nil")
-	}
-	if filterListStore == nil {
-		return nil, errors.New("filterListStore is nil")
-	}
-	if whitelistSrv == nil {
-		return nil, errors.New("whitelistSrv is nil")
 	}
 
 	f := &Filter{
@@ -154,6 +163,10 @@ func (o Outcome) Merge(other Outcome) Outcome {
 // AddURL fetches a filter list from a URL, expands !#include directives, and adds rules to the filter.
 // ctx and mode are threaded to every fetch, includes included.
 func (f *Filter) AddURL(ctx context.Context, listURL string, listName string, listTrusted bool, mode filterliststore.FetchMode) Outcome {
+	if f.filterListStore == nil {
+		return Outcome{Failed: true, Err: errors.New("local filter cannot fetch lists")}
+	}
+
 	if listURL == "" {
 		return Outcome{Failed: true, Err: errors.New("url is empty")}
 	}
@@ -403,7 +416,7 @@ func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*ht
 	if shouldBlock {
 		f.actionObserver.OnFilterBlock(req.Method, initialURL, req.Header.Get("Referer"), appliedRules, processInfo)
 
-		if fetchmeta.IsUserNavigation(req) {
+		if f.whitelistSrv != nil && fetchmeta.IsUserNavigation(req) {
 			port := f.whitelistSrv.GetPort()
 			if port <= 0 {
 				log.Printf("whitelist server not ready, falling back to simple block response for %q", redacted.Redacted(req.URL))
