@@ -22,4 +22,14 @@ jobs:
       - name: Compile app and extension
         run: |
           xcodebuild -version
-          xcodebuild -project ios/ZenMobile.xcodeproj -target ZenMobile -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project ios/ZenMobile.xcodeproj -target ZenMobile -configuration Debug -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/zen-mobile-build" build
+      - name: Verify the embedded URL filter
+        run: |
+          app="$RUNNER_TEMP/zen-mobile-build/ZenMobile.app"
+          provider="$app/Extensions/ZenURLFilter.appex"
+          test -x "$app/ZenMobile"
+          test -x "$provider/ZenURLFilter"
+          test -f "$provider/FilterData/input_urls.txt"
+          /usr/libexec/PlistBuddy -c 'Print :NSPIRConfiguration:PIRServerURL' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :EXAppExtensionAttributes:EXExtensionPointIdentifier' "$provider/Info.plist"
