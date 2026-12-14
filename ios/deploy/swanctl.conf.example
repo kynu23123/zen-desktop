@@ -1,0 +1,37 @@
+connections {
+    zen {
+        version = 2
+        local_addrs = %any
+        proposals = aes256-sha256-modp2048
+        pools = zen-ipv4
+        send_cert = always
+
+        local {
+            auth = pubkey
+            id = vpn.example.invalid
+            certs = vpn-cert.pem
+        }
+        remote {
+            auth = eap-mschapv2
+            eap_id = %any
+        }
+
+        children {
+            internet {
+                local_ts = 0.0.0.0/0
+                esp_proposals = aes256-sha256
+                dpd_action = clear
+            }
+        }
+    }
+}
+
+pools {
+    zen-ipv4 {
+        addrs = 10.66.0.16-10.66.0.254
+        dns = 10.66.0.1
+    }
+}
+
+# Store EAP credentials separately in a root-readable swanctl secrets file.
+# Install the gateway's certificate, intermediates and corresponding private key.

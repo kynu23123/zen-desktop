@@ -1,0 +1,25 @@
+name: iOS candidate
+
+on:
+  push:
+    branches: [mobile/ios-network-protection]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile app and extension
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/ZenMobile.xcodeproj -target ZenMobile -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build

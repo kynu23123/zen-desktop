@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "ads": [
+    {"action": "block", "domain": "doubleclick.net", "subdomains": true},
+    {"action": "block", "domain": "googlesyndication.com", "subdomains": true}
+  ],
+  "trackers": [
+    {"action": "block", "domain": "google-analytics.com", "subdomains": true},
+    {"action": "block", "domain": "app-measurement.com", "subdomains": true}
+  ],
+  "overrides": []
+}

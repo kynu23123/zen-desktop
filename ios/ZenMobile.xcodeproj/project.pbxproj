@@ -1,0 +1,246 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		010000000000000000000001 /* ZenMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 020000000000000000000001; };
+		010000000000000000000002 /* Protection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 020000000000000000000002; };
+		010000000000000000000003 /* URLFilterProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 020000000000000000000005; };
+		010000000000000000000004 /* FilterData in Resources */ = {isa = PBXBuildFile; fileRef = 020000000000000000000008; };
+		010000000000000000000005 /* ZenURLFilter.appex in Embed Foundation Extensions */ = {
+			isa = PBXBuildFile;
+			fileRef = 02000000000000000000000B;
+			settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		030000000000000000000001 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 040000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 050000000000000000000002;
+			remoteInfo = ZenURLFilter;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		060000000000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (010000000000000000000005, );
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		020000000000000000000001 /* ZenMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZenMobileApp.swift; sourceTree = "<group>"; };
+		020000000000000000000002 /* Protection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Protection.swift; sourceTree = "<group>"; };
+		020000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		020000000000000000000004 /* ZenMobile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ZenMobile.entitlements; sourceTree = "<group>"; };
+		020000000000000000000005 /* URLFilterProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLFilterProvider.swift; sourceTree = "<group>"; };
+		020000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		020000000000000000000007 /* ZenURLFilter.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ZenURLFilter.entitlements; sourceTree = "<group>"; };
+		020000000000000000000008 /* FilterData */ = {isa = PBXFileReference; lastKnownFileType = folder; path = FilterData; sourceTree = "<group>"; };
+		020000000000000000000009 /* ZenMobile.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ZenMobile.xcconfig; sourceTree = "<group>"; };
+		02000000000000000000000A /* ZenMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZenMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		02000000000000000000000B /* ZenURLFilter.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = ZenURLFilter.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		080000000000000000000001 = {
+			isa = PBXGroup;
+			children = (080000000000000000000002, 080000000000000000000003, 020000000000000000000009, 080000000000000000000004, );
+			sourceTree = "<group>";
+		};
+		080000000000000000000002 /* ZenMobile */ = {
+			isa = PBXGroup;
+			children = (020000000000000000000001, 020000000000000000000002, 020000000000000000000003, 020000000000000000000004, );
+			path = ZenMobile;
+			sourceTree = "<group>";
+		};
+		080000000000000000000003 /* ZenURLFilter */ = {
+			isa = PBXGroup;
+			children = (020000000000000000000005, 020000000000000000000006, 020000000000000000000007, 020000000000000000000008, );
+			path = ZenURLFilter;
+			sourceTree = "<group>";
+		};
+		080000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (02000000000000000000000A, 02000000000000000000000B, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		050000000000000000000001 /* ZenMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A0000000000000000000002;
+			buildPhases = (060000000000000000000001, 060000000000000000000004, );
+			buildRules = ();
+			dependencies = (090000000000000000000001, );
+			name = ZenMobile;
+			productName = ZenMobile;
+			productReference = 02000000000000000000000A;
+			productType = "com.apple.product-type.application";
+		};
+		050000000000000000000002 /* ZenURLFilter */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A0000000000000000000003;
+			buildPhases = (060000000000000000000002, 060000000000000000000003, );
+			buildRules = ();
+			dependencies = ();
+			name = ZenURLFilter;
+			productName = ZenURLFilter;
+			productReference = 02000000000000000000000B;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		040000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					050000000000000000000001 = {CreatedOnToolsVersion = 26.0; };
+					050000000000000000000002 = {CreatedOnToolsVersion = 26.0; };
+				};
+			};
+			buildConfigurationList = 0A0000000000000000000001;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, );
+			mainGroup = 080000000000000000000001;
+			productRefGroup = 080000000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (050000000000000000000001, 050000000000000000000002, );
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		060000000000000000000003 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (010000000000000000000004, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		060000000000000000000001 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (010000000000000000000001, 010000000000000000000002, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		060000000000000000000002 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (010000000000000000000003, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		090000000000000000000001 = {isa = PBXTargetDependency; target = 050000000000000000000002; targetProxy = 030000000000000000000001; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0B0000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 020000000000000000000009;
+			buildSettings = {CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
+			name = Debug;
+		};
+		0B0000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 020000000000000000000009;
+			buildSettings = {CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; };
+			name = Release;
+		};
+		0B0000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ZenMobile/ZenMobile.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ZenMobile/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Zen;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ZEN_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0B0000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ZenMobile/ZenMobile.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ZenMobile/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Zen;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ZEN_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		0B0000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ZenURLFilter/ZenURLFilter.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ZenURLFilter/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ZEN_BUNDLE_ID).URLFilter";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0B0000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ZenURLFilter/ZenURLFilter.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ZenURLFilter/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ZEN_BUNDLE_ID).URLFilter";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0A0000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (0B0000000000000000000001, 0B0000000000000000000002, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		0A0000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (0B0000000000000000000003, 0B0000000000000000000004, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		0A0000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (0B0000000000000000000005, 0B0000000000000000000006, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+
+	};
+	rootObject = 040000000000000000000001 /* Project object */;
+}

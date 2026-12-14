@@ -1,0 +1,8 @@
+ZEN_BUNDLE_ID = org.zenfork.mobile
+ZEN_PIR_HOST = pir.example.invalid
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+SWIFT_VERSION = 5.0
+CURRENT_PROJECT_VERSION = 1
+MARKETING_VERSION = 0.1.0
+CODE_SIGN_STYLE = Automatic
+#include? "Local.xcconfig"

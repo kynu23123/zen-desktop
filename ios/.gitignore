@@ -1,0 +1,4 @@
+/Local.xcconfig
+/ZenURLFilter/FilterData/bloom_filter.plist
+/DerivedData/
+**/xcuserdata/
