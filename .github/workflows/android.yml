@@ -32,17 +32,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends wireguard-tools dnsdist dnsutils
           go test ./cmd/zendoh ./internal/mobiledns ./internal/dns/doh
           go build -o "$RUNNER_TEMP/zendoh" ./cmd/zendoh
-      - name: Prepare Android and Gradle
+      - uses: android-actions/setup-android@651bceb6f9ca583f16b8d75b62c36ded2ae6fc9c # v4.0.0
+        with:
+          packages: 'platform-tools emulator platforms;android-36 build-tools;35.0.0 system-images;android-35;google_apis;x86_64'
+      - name: Prepare Gradle and emulator acceleration
         run: |
           test -c /dev/kvm
           sudo chown "$USER" /dev/kvm
           curl --fail --silent --show-error --location https://services.gradle.org/distributions/gradle-8.13-bin.zip -o "$RUNNER_TEMP/gradle.zip"
           echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/gradle.zip" | sha256sum --check --status
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-          sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0' 'system-images;android-35;google_apis;x86_64'
       - name: Build and lint the APK
-        env:
-          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
           "$RUNNER_TEMP/gradle-8.13/bin/gradle" --project-dir android --no-daemon :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
