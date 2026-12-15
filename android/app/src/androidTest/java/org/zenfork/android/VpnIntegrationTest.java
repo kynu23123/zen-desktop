@@ -11,6 +11,7 @@ import android.net.NetworkCapabilities;
 import android.net.VpnService;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.widget.Button;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -37,7 +38,6 @@ import java.util.function.BooleanSupplier;
 
 @RunWith(AndroidJUnit4.class)
 public class VpnIntegrationTest {
-    private static final String PACKAGE = "org.zenfork.android";
     private static final int PROBE_PORT = 18081;
     private static final String REPLY = "through-zen";
 
@@ -54,10 +54,11 @@ public class VpnIntegrationTest {
             assertFalse("the egress fixture should not recognize traffic before connection", probe("198.51.100.80", 1000));
 
             boolean needsConsent = VpnService.prepare(context) != null;
-            click(device, "connect_button");
+            click(scenario, R.id.connect_button);
             if (needsConsent) {
                 UiObject2 consent = device.wait(Until.findObject(By.res("android", "button1")), 10000);
-                assertNotNull("Android's VPN approval prompt was not found", consent);
+                assertNotNull("Android's VPN approval prompt was not found. Foreground package: "
+                        + device.getCurrentPackageName(), consent);
                 consent.click();
             }
             waitFor("Android reports the VPN transport", () -> activeVpn(context));
@@ -73,17 +74,18 @@ public class VpnIntegrationTest {
                 // The gateway also checks that Zen returned NXDOMAIN without forwarding this name.
             }
 
-            click(device, "disconnect_button");
+            click(scenario, R.id.disconnect_button);
             waitFor("Android removed the VPN transport", () -> !activeVpn(context));
             assertFalse("the egress fixture still recognized a tunnel source after disconnecting", probe("198.51.100.80", 1000));
         }
     }
 
-    private static void click(UiDevice device, String id) {
-        UiObject2 button = device.wait(Until.findObject(By.res(PACKAGE, id)), 10000);
-        assertNotNull("button not found: " + id, button);
-        assertTrue("button not enabled: " + id, button.isEnabled());
-        button.click();
+    private static void click(ActivityScenario<MainActivity> scenario, int id) {
+        scenario.onActivity(activity -> {
+            Button button = activity.findViewById(id);
+            assertTrue("button not enabled: " + activity.getResources().getResourceEntryName(id), button.isEnabled());
+            assertTrue("the button should have a click listener", button.performClick());
+        });
     }
 
     private static boolean activeVpn(Context context) {

@@ -32,7 +32,8 @@ if [[ "$booted" != true ]]; then
     echo "Android did not finish booting." >&2
     exit 1
 fi
-"$adb" shell input keyevent 82
+"$adb" shell input keyevent KEYCODE_WAKEUP
+"$adb" shell wm dismiss-keyguard
 # The disposable emulator should use the VPN's DNS for this test.
 "$adb" shell settings put global private_dns_mode off
 "$adb" install -t android/app/build/outputs/apk/debug/app-debug.apk
@@ -40,7 +41,10 @@ fi
 config="$(base64 -w0 "$root/client.conf")"
 "$adb" shell am instrument -w -e vpn_profile "$config" \
     org.zenfork.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$root/instrumentation.txt"
-grep -Eq '^OK \(1 test\)[[:space:]]*$' "$root/instrumentation.txt"
+if ! grep -Eq '^OK \(1 test\)[[:space:]]*$' "$root/instrumentation.txt"; then
+    "$adb" shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+    exit 1
+fi
 
 [[ "$(sudo wg show zenwg latest-handshakes | awk '{ print $2 }')" -gt 0 ]]
 sudo wg show zenwg transfer | awk '$2 > 0 && $3 > 0 {found=1} END{exit !found}'
