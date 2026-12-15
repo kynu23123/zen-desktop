@@ -1,0 +1,15 @@
+Zen Android is part of the MIT-licensed Zen fork.
+
+WireGuard Android tunnel library
+Copyright © 2017–2025 WireGuard LLC. All Rights Reserved.
+Apache License 2.0. See wireguard-android.txt.
+Source: https://github.com/WireGuard/wireguard-android/tree/1.0.20260102
+
+The bundled userspace tunnel includes WireGuard Go and Go libraries.
+See wireguard-go.txt and the Go license files in this directory.
+WireGuard Go source: https://github.com/WireGuard/wireguard-go/tree/f333402bd9cb
+
+AndroidX and the Android build-time Java compatibility libraries are
+distributed under their respective licenses.
+https://github.com/androidx/androidx
+https://github.com/google/desugar_jdk_libs

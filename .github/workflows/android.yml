@@ -46,6 +46,11 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
           "$RUNNER_TEMP/gradle-8.13/bin/gradle" --project-dir android --no-daemon :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+          unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/zen-apk-files.txt"
+          grep -Fx 'lib/arm64-v8a/libwg-go.so' "$RUNNER_TEMP/zen-apk-files.txt"
+          grep -Fx 'lib/x86_64/libwg-go.so' "$RUNNER_TEMP/zen-apk-files.txt"
+          grep -Fx 'assets/licenses/LICENSE-Zen.txt' "$RUNNER_TEMP/zen-apk-files.txt"
+          if grep -Eq '/(libwg|libwg-quick)\.so$' "$RUNNER_TEMP/zen-apk-files.txt"; then exit 1; fi
       - name: Test VPN and DNS on Android
         run: |
           bash android/test/setup-gateway.sh

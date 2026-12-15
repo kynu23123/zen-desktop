@@ -23,6 +23,7 @@ android {
 
     packaging {
         jniLibs.useLegacyPackaging = false
+        jniLibs.excludes += ['**/libwg.so', '**/libwg-quick.so']
     }
 }
 
