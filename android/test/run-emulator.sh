@@ -42,6 +42,7 @@ config="$(base64 -w0 "$root/client.conf")"
 "$adb" exec-out run-as org.zenfork.android cat cache/zen-preview.png >"$root/zen-preview.png" || rm -f "$root/zen-preview.png"
 if ! grep -Eq '^OK \(1 test\)[[:space:]]*$' "$root/instrumentation.txt"; then
     "$adb" shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+    "$adb" logcat -d -s ZenLocalVpn:W AndroidRuntime:E || true
     exit 1
 fi
 

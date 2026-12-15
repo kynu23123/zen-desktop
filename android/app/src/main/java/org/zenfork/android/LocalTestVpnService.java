@@ -6,18 +6,26 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.VpnService;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.system.OsConstants;
+import android.util.Log;
 
 import com.wireguard.android.backend.Tunnel;
 
 import java.io.IOException;
 
 public final class LocalTestVpnService extends VpnService {
+    static final String DISCONNECT = "org.zenfork.android.DISCONNECT_LOCAL_TEST";
     private static final String CHANNEL = "local_vpn_test";
     private ParcelFileDescriptor tunnel;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && DISCONNECT.equals(intent.getAction())) {
+            disconnect();
+            return START_NOT_STICKY;
+        }
         if (tunnel != null) return START_NOT_STICKY;
         try {
             tunnel = new Builder().setSession(getString(R.string.local_test))
@@ -41,6 +49,7 @@ public final class LocalTestVpnService extends VpnService {
                     .build());
             session().finishLocal(Tunnel.State.UP, R.string.local_test_message);
         } catch (RuntimeException | PackageManager.NameNotFoundException e) {
+            Log.w("ZenLocalVpn", "Could not start the local test", e);
             closeTunnel();
             session().finishLocal(Tunnel.State.DOWN, R.string.vpn_error);
             stopSelf();
@@ -49,7 +58,7 @@ public final class LocalTestVpnService extends VpnService {
     }
 
     @Override public void onRevoke() {
-        stopSelf();
+        new Handler(Looper.getMainLooper()).post(this::disconnect);
     }
 
     @Override public void onDestroy() {
@@ -58,6 +67,13 @@ public final class LocalTestVpnService extends VpnService {
             session().finishLocal(Tunnel.State.DOWN, 0);
         }
         super.onDestroy();
+    }
+
+    private void disconnect() {
+        closeTunnel();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        session().finishLocal(Tunnel.State.DOWN, 0);
+        stopSelf();
     }
 
     private void closeTunnel() {

@@ -97,8 +97,8 @@ final class VpnSession implements Tunnel {
         if (selected == null) {
             Intent service = new Intent(context, LocalTestVpnService.class);
             try {
-                if (desired == State.UP) context.startService(service);
-                else if (!context.stopService(service)) finishLocal(State.DOWN, 0);
+                if (desired == State.DOWN) service.setAction(LocalTestVpnService.DISCONNECT);
+                context.startService(service);
             } catch (RuntimeException e) {
                 finishLocal(state, R.string.vpn_error);
             }
