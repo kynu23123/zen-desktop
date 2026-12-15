@@ -15,6 +15,7 @@
 			fileRef = 02000000000000000000000B;
 			settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };
 		};
+		010000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 02000000000000000000000C; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +52,7 @@
 		020000000000000000000009 /* ZenMobile.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ZenMobile.xcconfig; sourceTree = "<group>"; };
 		02000000000000000000000A /* ZenMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZenMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		02000000000000000000000B /* ZenURLFilter.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = ZenURLFilter.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		02000000000000000000000C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -61,7 +63,7 @@
 		};
 		080000000000000000000002 /* ZenMobile */ = {
 			isa = PBXGroup;
-			children = (020000000000000000000001, 020000000000000000000002, 020000000000000000000003, 020000000000000000000004, );
+			children = (020000000000000000000001, 020000000000000000000002, 020000000000000000000003, 020000000000000000000004, 02000000000000000000000C, );
 			path = ZenMobile;
 			sourceTree = "<group>";
 		};
@@ -83,7 +85,7 @@
 		050000000000000000000001 /* ZenMobile */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0A0000000000000000000002;
-			buildPhases = (060000000000000000000001, 060000000000000000000004, );
+			buildPhases = (060000000000000000000001, 060000000000000000000005, 060000000000000000000004, );
 			buildRules = ();
 			dependencies = (090000000000000000000001, );
 			name = ZenMobile;
@@ -129,6 +131,12 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		060000000000000000000005 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (010000000000000000000006, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		060000000000000000000003 = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -172,12 +180,15 @@
 		0B0000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = ZenMobile/ZenMobile.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZenMobile/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Zen;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ZEN_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -189,12 +200,15 @@
 		0B0000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = ZenMobile/ZenMobile.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZenMobile/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Zen;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ZEN_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";

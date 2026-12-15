@@ -46,9 +46,8 @@ func NewHandler(token string, config Config, upstream Resolver) (*Handler, error
 	if upstream == nil {
 		return nil, errors.New("DNS upstream is required")
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(token)
-	if err != nil || len(decoded) < 24 || len(decoded) > 64 {
-		return nil, errors.New("access token must encode 24–64 random bytes as unpadded base64url")
+	if err := validateToken(token); err != nil {
+		return nil, err
 	}
 	if config.Version != 1 {
 		return nil, errors.New("DNS policy version must be 1")
@@ -81,9 +80,9 @@ func NewHandler(token string, config Config, upstream Resolver) (*Handler, error
 	return &Handler{
 		token: token, upstream: upstream, inflight: make(chan struct{}, 64),
 		profiles: map[string]forkbackend.State{
-			"ads":              combine(config.Ads, config.Overrides),
-			"trackers":         combine(config.Trackers, config.Overrides),
-			"ads-and-trackers": combine(config.Ads, config.Trackers, config.Overrides),
+			profileAds:      combine(config.Ads, config.Overrides),
+			profileTrackers: combine(config.Trackers, config.Overrides),
+			profileBoth:     combine(config.Ads, config.Trackers, config.Overrides),
 		},
 	}, nil
 }

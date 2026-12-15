@@ -1,0 +1,33 @@
+name: Zen iOS TestFlight
+
+on:
+  push:
+    tags: ['zen-ios-testflight-*']
+
+permissions:
+  contents: read
+
+concurrency: zen-ios-testflight
+
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 20
+    environment: zen-ios-testflight
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit from the iOS branch
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/mobile/ios-network-protection
+      - name: Sign and upload the iPhone archive
+        env:
+          ZEN_IOS_TEAM_ID: ${{ vars.ZEN_IOS_TEAM_ID }}
+          ZEN_IOS_BUNDLE_ID: ${{ vars.ZEN_IOS_BUNDLE_ID }}
+          ZEN_IOS_PIR_HOST: ${{ vars.ZEN_IOS_PIR_HOST }}
+          ZEN_IOS_BLOOM_FILTER_BASE64: ${{ secrets.ZEN_IOS_BLOOM_FILTER_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: bash ios/scripts/testflight.sh

@@ -33,6 +33,8 @@ Apple applies URL rules automatically to WebKit and URLSession requests. The API
 
 ## Install and test
 
+If you use Windows, see [DNS profile testing and cloud TestFlight builds](WINDOWS-TESTING.md).
+
 Open `ios/ZenMobile.xcodeproj` in Xcode 26 or later. Select a development team for both targets. Set the following in the ignored `ios/Local.xcconfig`, using a bundle identifier registered to your team and a hostname for your actual PIR service:
 
 ```text

@@ -6,6 +6,7 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios-build.yml'
+      - '.github/workflows/ios-testflight.yml'
   workflow_dispatch:
 
 permissions:
@@ -33,3 +34,12 @@ jobs:
           test -f "$provider/FilterData/input_urls.txt"
           /usr/libexec/PlistBuddy -c 'Print :NSPIRConfiguration:PIRServerURL' "$app/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :EXAppExtensionAttributes:EXExtensionPointIdentifier' "$provider/Info.plist"
+      - name: Archive for a physical iPhone without signing
+        run: |
+          xcodebuild -project ios/ZenMobile.xcodeproj -scheme ZenMobile -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/ZenMobile.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO archive
+          app="$RUNNER_TEMP/ZenMobile.xcarchive/Products/Applications/ZenMobile.app"
+          test -x "$app/ZenMobile"
+          test -x "$app/Extensions/ZenURLFilter.appex/ZenURLFilter"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist"

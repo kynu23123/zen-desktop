@@ -22,13 +22,23 @@ import (
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := run(ctx); err != nil {
+	var err error
+	if len(os.Args) > 1 && os.Args[1] == "profile" {
+		err = writeProfile(os.Args[2:])
+	} else {
+		err = run(ctx)
+	}
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		log.Print(err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context) error {
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "Run zendoh profile -help to generate an iPhone DNS profile.")
+		flag.PrintDefaults()
+	}
 	listen := flag.String("listen", "127.0.0.1:8443", "TLS listener")
 	policy := flag.String("policy", "", "versioned JSON domain policy")
 	upstream := flag.String("upstream", "", "trusted upstream HTTPS DNS endpoint")
