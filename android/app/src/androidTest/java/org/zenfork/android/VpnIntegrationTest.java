@@ -4,7 +4,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.UiAutomation;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
@@ -29,6 +32,7 @@ import org.junit.runner.RunWith;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -55,7 +59,8 @@ public class VpnIntegrationTest {
                     "document.querySelectorAll('button').length === 1 && "
                             + "document.getElementById('connect').textContent === 'Connect' && "
                             + "getComputedStyle(document.documentElement).backgroundColor === 'rgb(0, 0, 0)'")));
-            assertTrue("capture the Connect screen", device.takeScreenshot(new File(context.getCacheDir(), "zen-preview.png")));
+            var screenshot = new File(context.getCacheDir(), "zen-preview.png");
+            waitFor("the Connect button is visible against black", () -> captureScreen(instrumentation.getUiAutomation(), screenshot));
 
             boolean needsConsent = VpnService.prepare(context) != null;
             click(scenario);
@@ -87,6 +92,27 @@ public class VpnIntegrationTest {
             waitFor("Android removed the VPN transport", () -> !activeVpn(context));
             assertFalse("the fixture still recognized a tunnel source after disconnecting",
                     probe("198.51.100.80", "through-zen", 1000));
+        }
+    }
+
+    private static boolean captureScreen(UiAutomation automation, File file) {
+        Bitmap screenshot = automation.takeScreenshot();
+        if (screenshot == null) return false;
+        Bitmap pixels = screenshot.getConfig() == Bitmap.Config.HARDWARE
+                ? screenshot.copy(Bitmap.Config.ARGB_8888, false) : screenshot;
+        try {
+            if (pixels == null) return false;
+            int x = pixels.getWidth() / 2;
+            int y = pixels.getHeight();
+            if (pixels.getPixel(x, y / 4) != Color.BLACK || pixels.getPixel(x, y / 2 + y / 60) == Color.BLACK) return false;
+            try (var output = new FileOutputStream(file)) {
+                return pixels.compress(Bitmap.CompressFormat.PNG, 100, output);
+            }
+        } catch (IOException e) {
+            throw new AssertionError("Save the emulator screenshot", e);
+        } finally {
+            if (pixels != null && pixels != screenshot) pixels.recycle();
+            screenshot.recycle();
         }
     }
 

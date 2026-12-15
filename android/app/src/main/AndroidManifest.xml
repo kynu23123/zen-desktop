@@ -9,7 +9,7 @@
         android:name=".ZenApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/ZenTheme">
         <activity android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
