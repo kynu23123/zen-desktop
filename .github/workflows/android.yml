@@ -1,0 +1,86 @@
+name: Android VPN preview
+
+on:
+  push:
+    branches: [mobile/android-network-protection]
+    tags: ['zen-android-preview-*']
+    paths:
+      - 'android/**'
+      - 'cmd/zendoh/**'
+      - 'internal/mobiledns/**'
+      - 'internal/dns/doh/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Set up the test gateway
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends wireguard-tools dnsdist dnsutils
+          go test ./cmd/zendoh ./internal/mobiledns ./internal/dns/doh
+          go build -o "$RUNNER_TEMP/zendoh" ./cmd/zendoh
+      - name: Prepare Android and Gradle
+        run: |
+          test -c /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          curl --fail --silent --show-error --location https://services.gradle.org/distributions/gradle-8.13-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/gradle.zip" | sha256sum --check --status
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0' 'system-images;android-35;google_apis;x86_64'
+      - name: Build and lint the APK
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
+          "$RUNNER_TEMP/gradle-8.13/bin/gradle" --project-dir android --no-daemon :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Test VPN and DNS on Android
+        run: |
+          bash android/test/setup-gateway.sh
+          bash android/test/run-emulator.sh
+      - name: Save the tested APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Zen-Android-preview
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Save Android test output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Zen-Android-test
+          path: ${{ runner.temp }}/zen-android/instrumentation.txt
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/zen-android-preview-')
+    needs: emulator
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Zen-Android-preview
+      - name: Publish the tested preview on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv app-debug.apk Zen-Android-preview.apk
+          sha256sum Zen-Android-preview.apk > Zen-Android-preview.apk.sha256
+          gh release create "$GITHUB_REF_NAME" Zen-Android-preview.apk Zen-Android-preview.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "Zen Android preview" \
+            --notes "Emulator-tested WireGuard VPN and Zen DNS filtering. Install the APK and import a full-tunnel WireGuard profile for a gateway using Zen DNS. This debug-signed preview is for testing."
