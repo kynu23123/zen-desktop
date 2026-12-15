@@ -1,5 +1,11 @@
 # Changelog
 
+## zen-android-preview-0.2.2
+
+Install this debug-signed preview and tap **Connect**. It runs a local Android VPN test with a single button and needs no server or setup file. Ordinary traffic uses the normal network. This preview has no DNS filtering.
+
+The same APK passed the local VPN, rendered screen, and temporary WireGuard gateway checks in [GitHub Actions](https://github.com/kynu23123/zen-desktop/actions/runs/49461264068).
+
 ## v0.31.2
 
 ### What's New
