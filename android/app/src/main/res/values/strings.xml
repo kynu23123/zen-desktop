@@ -1,20 +1,12 @@
 <resources>
     <string name="app_name">Zen Android</string>
-    <string name="title">Zen Android</string>
-    <string name="intro">Connect to a WireGuard gateway that uses Zen DNS to filter ads and trackers.</string>
-    <string name="choose_profile">Import VPN setup</string>
     <string name="connect">Connect</string>
     <string name="disconnect">Disconnect</string>
-    <string name="no_profile">Import your WireGuard setup to get started.</string>
-    <string name="ready">Ready to connect</string>
-    <string name="starting">Enabling VPN…</string>
+    <string name="starting">Connecting…</string>
     <string name="stopping">Disconnecting…</string>
-    <string name="enabled">VPN enabled</string>
     <string name="permission_denied">Android VPN permission was declined.</string>
-    <string name="unsupported_profile">Use a full-tunnel WireGuard file with IPv4, IPv6, and a DNS server.</string>
-    <string name="file_error">Zen couldn’t read that file.</string>
-    <string name="vpn_error">Zen couldn’t change the VPN. Check your configuration and try again.</string>
-    <item type="id" name="connect_button"/>
-    <item type="id" name="disconnect_button"/>
-    <item type="id" name="vpn_status"/>
+    <string name="vpn_error">Zen couldn’t change the VPN connection.</string>
+    <string name="local_test">Zen local VPN test</string>
+    <string name="local_test_message">Local test only. Your internet connection is unchanged.</string>
+    <item type="id" name="connect_screen"/>
 </resources>

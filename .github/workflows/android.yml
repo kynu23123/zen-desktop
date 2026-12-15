@@ -6,9 +6,6 @@ on:
     tags: ['zen-android-preview-*']
     paths:
       - 'android/**'
-      - 'cmd/zendoh/**'
-      - 'internal/mobiledns/**'
-      - 'internal/dns/doh/**'
       - '.github/workflows/android.yml'
 
 permissions:
@@ -22,16 +19,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - name: Set up the test gateway
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends wireguard-tools dnsdist dnsutils
-          go test ./cmd/zendoh ./internal/mobiledns ./internal/dns/doh
-          go build -o "$RUNNER_TEMP/zendoh" ./cmd/zendoh
+          sudo apt-get install -y --no-install-recommends wireguard-tools
       - uses: android-actions/setup-android@651bceb6f9ca583f16b8d75b62c36ded2ae6fc9c # v4.0.0
         with:
           packages: 'platform-tools emulator platforms;android-36 build-tools;35.0.0 system-images;android-35;google_apis;x86_64'
@@ -51,7 +42,7 @@ jobs:
           grep -Fx 'lib/x86_64/libwg-go.so' "$RUNNER_TEMP/zen-apk-files.txt"
           grep -Fx 'assets/licenses/LICENSE-Zen.txt' "$RUNNER_TEMP/zen-apk-files.txt"
           if grep -Eq '/(libwg|libwg-quick)\.so$' "$RUNNER_TEMP/zen-apk-files.txt"; then exit 1; fi
-      - name: Test VPN and DNS on Android
+      - name: Test the Connect button and VPN routing
         run: |
           bash android/test/setup-gateway.sh
           bash android/test/run-emulator.sh
@@ -66,7 +57,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Zen-Android-test
-          path: ${{ runner.temp }}/zen-android/instrumentation.txt
+          path: |
+            ${{ runner.temp }}/zen-android/instrumentation.txt
+            ${{ runner.temp }}/zen-android/zen-preview.png
           if-no-files-found: ignore
 
   release:
@@ -88,4 +81,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" Zen-Android-preview.apk Zen-Android-preview.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
             --title "Zen Android preview" \
-            --notes "Emulator-tested WireGuard VPN and Zen DNS filtering. Install the APK and import a full-tunnel WireGuard profile for a gateway using Zen DNS. This debug-signed preview is for testing."
+            --notes "Install this debug-signed preview and tap Connect to try the local Android VPN test without a server or setup file. The public preview leaves ordinary internet traffic on your normal connection. GitHub checks full WireGuard routing separately using a temporary gateway."

@@ -21,7 +21,6 @@ cat > "$root/client.conf" <<EOF
 [Interface]
 Address = 10.64.73.2/32, fd73:73::2/128
 PrivateKey = $(cat "$root/client.key")
-DNS = 10.64.73.1
 
 [Peer]
 PublicKey = $server_public
@@ -30,42 +29,12 @@ AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 5
 EOF
 
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
-    -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
-    -keyout "$root/local.key" -out "$root/local.pem" 2>"$root/openssl.log"
-touch "$root/upstream-queries.txt"
-python3 android/test/fixtures.py "$root/local.pem" "$root/local.key" "$root/upstream-queries.txt" \
-    >"$root/fixtures.log" 2>&1 &
-
-cat > "$root/policy.json" <<'EOF'
-{"version":1,"ads":[{"action":"block","domain":"ads.zen.test"}]}
-EOF
-token="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
-export ZEN_DOH_ACCESS_TOKEN="$token"
-export SSL_CERT_FILE="$root/local.pem"
-"$RUNNER_TEMP/zendoh" -listen 127.0.0.1:8443 -policy "$root/policy.json" \
-    -upstream https://localhost:8444/dns-query -tls-cert "$root/local.pem" -tls-key "$root/local.key" \
-    >"$root/zendoh.log" 2>&1 &
-
-cat > "$root/dnsdist.conf" <<EOF
-setLocal("10.64.73.1:53")
-setACL({"10.64.73.0/24"})
-newServer({
-  address="127.0.0.1:8443", tls="openssl", subjectName="localhost",
-  caStore="$root/local.pem", validateCertificates=true,
-  dohPath="/dns-query/$token/ads-and-trackers",
-  checkName="health.zen.test.", checkType="A"
-})
-EOF
-sudo dnsdist --supervised -C "$root/dnsdist.conf" >"$root/dnsdist.log" 2>&1 &
-
-for _ in $(seq 1 35); do
-    result="$(dig @10.64.73.1 ready.zen.test A +short +tries=1 +time=1 || true)"
-    if [[ "$result" == 198.51.100.80 ]]; then
-        printf '%s\n' "Gateway ready: DNS over HTTPS and both route fixtures are listening."
+python3 android/test/fixtures.py >"$root/fixtures.log" 2>&1 &
+for _ in $(seq 1 10); do
+    if grep -Fx 'Route fixtures are listening.' "$root/fixtures.log"; then
         exit 0
     fi
     sleep 1
 done
-printf '%s\n' "The gateway DNS bridge did not resolve the readiness fixture." >&2
+cat "$root/fixtures.log" >&2
 exit 1

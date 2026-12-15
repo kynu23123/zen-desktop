@@ -1,60 +1,65 @@
 package org.zenfork.android;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.VpnService;
 import android.os.Bundle;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import com.wireguard.android.backend.Tunnel;
-import com.wireguard.config.BadConfigException;
 
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
 
 public final class MainActivity extends Activity {
-    private static final int IMPORT_PROFILE = 1;
-    private static final int APPROVE_VPN = 2;
+    private static final int APPROVE_VPN = 1;
+    private static final String PAGE = "https://zen.invalid/";
+    private static final String TOGGLE = PAGE + "toggle";
     private VpnSession vpn;
-    private Button importButton;
-    private Button connectButton;
-    private Button disconnectButton;
-    private TextView status;
+    private WebView screen;
+    private boolean awaitingPermission;
 
+    @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         vpn = ((ZenApplication) getApplication()).vpn();
+        awaitingPermission = state != null && state.getBoolean("awaitingPermission");
+        screen = new WebView(this);
+        screen.setId(R.id.connect_screen);
+        screen.setBackgroundColor(Color.BLACK);
+        var settings = screen.getSettings();
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccess(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setJavaScriptEnabled(true);
+        screen.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request.isForMainFrame() && TOGGLE.equals(request.getUrl().toString())) toggle();
+                return true;
+            }
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int padding = (int) (24 * getResources().getDisplayMetrics().density);
-        content.setPadding(padding, padding, padding, padding);
-        scroll.setFitsSystemWindows(true);
-        scroll.addView(content);
-        setContentView(scroll);
-
-        TextView title = new TextView(this);
-        title.setText(R.string.title);
-        title.setTextSize(28);
-        content.addView(title);
-        TextView introduction = new TextView(this);
-        introduction.setText(R.string.intro);
-        introduction.setPadding(0, padding / 2, 0, padding);
-        content.addView(introduction);
-        status = new TextView(this);
-        status.setId(R.id.vpn_status);
-        status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
-        content.addView(status);
-        importButton = button(content, R.string.choose_profile, this::chooseProfile);
-        connectButton = button(content, R.string.connect, this::requestVpn);
-        connectButton.setId(R.id.connect_button);
-        disconnectButton = button(content, R.string.disconnect, () -> vpn.changeState(Tunnel.State.DOWN));
-        disconnectButton.setId(R.id.disconnect_button);
-        refresh();
+            @Override public void onPageFinished(WebView view, String url) {
+                if (PAGE.equals(url)) refresh();
+            }
+        });
+        setContentView(screen);
+        try (var html = new BufferedReader(new InputStreamReader(getAssets().open("connect.html"), StandardCharsets.UTF_8))) {
+            screen.loadDataWithBaseURL(PAGE, html.lines().collect(Collectors.joining("\n")),
+                    "text/html", null, PAGE);
+        } catch (IOException e) {
+            throw new IllegalStateException("Read the bundled Connect screen", e);
+        }
     }
 
     @Override protected void onStart() {
@@ -68,52 +73,54 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
 
-    private Button button(LinearLayout parent, int text, Runnable action) {
-        Button button = new Button(this);
-        button.setText(text);
-        button.setOnClickListener(view -> action.run());
-        parent.addView(button);
-        return button;
+    @Override protected void onDestroy() {
+        if (screen.getParent() instanceof ViewGroup parent) parent.removeView(screen);
+        screen.destroy();
+        super.onDestroy();
     }
 
-    private void chooseProfile() {
-        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        picker.addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType("*/*");
-        startActivityForResult(picker, IMPORT_PROFILE);
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("awaitingPermission", awaitingPermission);
+        super.onSaveInstanceState(state);
     }
 
-    private void requestVpn() {
+    private void toggle() {
+        if (awaitingPermission || vpn.isBusy()) return;
+        if (vpn.isActive()) {
+            vpn.changeState(Tunnel.State.DOWN);
+            return;
+        }
         try {
             Intent permission = VpnService.prepare(this);
-            if (permission == null) vpn.changeState(Tunnel.State.UP);
-            else startActivityForResult(permission, APPROVE_VPN);
+            if (permission == null) {
+                vpn.changeState(Tunnel.State.UP);
+                return;
+            }
+            awaitingPermission = true;
+            refresh();
+            startActivityForResult(permission, APPROVE_VPN);
         } catch (RuntimeException e) {
+            awaitingPermission = false;
             vpn.report(R.string.vpn_error);
         }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == APPROVE_VPN) {
-            if (result == RESULT_OK) vpn.changeState(Tunnel.State.UP);
-            else vpn.report(R.string.permission_denied);
-        } else if (request == IMPORT_PROFILE && result == RESULT_OK && data != null && data.getData() != null) {
-            try (InputStream file = getContentResolver().openInputStream(data.getData())) {
-                if (file == null) throw new IOException("No file returned");
-                vpn.installProfile(VpnSession.parseProfile(file));
-            } catch (IOException e) {
-                vpn.report(R.string.file_error);
-            } catch (BadConfigException | IllegalArgumentException e) {
-                vpn.report(R.string.unsupported_profile);
-            }
-        }
+        if (request != APPROVE_VPN) return;
+        awaitingPermission = false;
+        if (result == RESULT_OK) vpn.changeState(Tunnel.State.UP);
+        else vpn.report(R.string.permission_denied);
     }
 
     private void refresh() {
-        status.setText(vpn.status());
-        importButton.setEnabled(vpn.canImport());
-        connectButton.setEnabled(vpn.canConnect());
-        disconnectButton.setEnabled(vpn.canDisconnect());
+        boolean busy = vpn.isBusy() || awaitingPermission;
+        int label = busy
+                ? (vpn.isActive() ? R.string.stopping : R.string.starting)
+                : (vpn.isActive() ? R.string.disconnect : R.string.connect);
+        screen.evaluateJavascript("if (typeof showConnectionState === 'function') showConnectionState("
+                + JSONObject.quote(getString(label)) + ", " + busy + ")", null);
+        int message = vpn.takeMessage();
+        if (message != 0) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 }

@@ -1,6 +1,7 @@
 package org.zenfork.android;
 
 import android.content.Context;
+import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -21,6 +22,7 @@ final class VpnSession implements Tunnel {
     private static final int MAX_PROFILE_BYTES = 64 * 1024;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Context context;
     private final GoBackend backend;
     private Config profile;
     private State state = State.DOWN;
@@ -29,6 +31,7 @@ final class VpnSession implements Tunnel {
     private Runnable listener;
 
     VpnSession(Context context) {
+        this.context = context;
         backend = new GoBackend(context);
     }
 
@@ -43,13 +46,13 @@ final class VpnSession implements Tunnel {
         }
         Config config = Config.parse(new ByteArrayInputStream(raw.toByteArray()));
         var network = config.getInterface();
-        if (config.getPeers().size() != 1 || network.getDnsServers().isEmpty()
+        if (config.getPeers().size() != 1
                 || !network.getIncludedApplications().isEmpty() || !network.getExcludedApplications().isEmpty()
                 || !network.getDnsSearchDomains().isEmpty()
                 || network.getAddresses().stream().noneMatch(a -> a.getAddress() instanceof Inet4Address)
                 || network.getAddresses().stream().noneMatch(a -> a.getAddress() instanceof Inet6Address)
                 || network.getDnsServers().stream().anyMatch(a -> a.isAnyLocalAddress() || a.isLoopbackAddress() || a.isMulticastAddress())) {
-            throw new IllegalArgumentException("VPN profile must specify IPv4, IPv6, one peer, and an explicit DNS server");
+            throw new IllegalArgumentException("VPN profile must specify IPv4, IPv6, and one peer");
         }
         var peer = config.getPeers().get(0);
         var routes = peer.getAllowedIps();
@@ -72,14 +75,12 @@ final class VpnSession implements Tunnel {
         this.listener = listener;
     }
 
-    boolean canImport() { return !busy && state == State.DOWN; }
-    boolean canConnect() { return canImport() && profile != null; }
-    boolean canDisconnect() { return !busy && state == State.UP; }
-    int status() {
-        if (busy) return state == State.UP ? R.string.stopping : R.string.starting;
-        if (message != 0) return message;
-        if (state == State.UP) return R.string.enabled;
-        return profile == null ? R.string.no_profile : R.string.ready;
+    boolean isBusy() { return busy; }
+    boolean isActive() { return state == State.UP; }
+    int takeMessage() {
+        int result = message;
+        message = 0;
+        return result;
     }
 
     void report(int message) {
@@ -88,11 +89,21 @@ final class VpnSession implements Tunnel {
     }
 
     void changeState(State desired) {
-        if (desired == State.UP ? !canConnect() : !canDisconnect()) return;
+        if (busy || state == desired) return;
         busy = true;
         message = 0;
         Config selected = profile;
         notifyListener();
+        if (selected == null) {
+            Intent service = new Intent(context, LocalTestVpnService.class);
+            try {
+                if (desired == State.UP) context.startService(service);
+                else if (!context.stopService(service)) finishLocal(State.DOWN, 0);
+            } catch (RuntimeException e) {
+                finishLocal(state, R.string.vpn_error);
+            }
+            return;
+        }
         worker.execute(() -> {
             State actual;
             int problem = 0;
@@ -104,13 +115,19 @@ final class VpnSession implements Tunnel {
             }
             State result = actual;
             int status = problem;
-            main.post(() -> {
-                state = result;
-                message = status;
-                busy = false;
-                notifyListener();
-            });
+            main.post(() -> finish(result, status));
         });
+    }
+
+    void finishLocal(State result, int status) {
+        if (profile == null) finish(result, status);
+    }
+
+    private void finish(State result, int status) {
+        state = result;
+        message = status;
+        busy = false;
+        notifyListener();
     }
 
     @Override public String getName() { return "Zen"; }
