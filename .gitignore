@@ -6,6 +6,7 @@ frontend/package.json.md5
 .DS_Store
 *.dmg
 *.app
+*.mobileconfig
 .env.local
 **/coverage/*
 **/dist/*
