@@ -12,6 +12,7 @@ import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
 import android.net.VpnService;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.webkit.WebView;
@@ -29,11 +30,13 @@ import com.wireguard.config.Config;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +64,7 @@ public class VpnIntegrationTest {
                             + "getComputedStyle(document.documentElement).backgroundColor === 'rgb(0, 0, 0)'")));
             var screenshot = new File(context.getCacheDir(), "zen-preview.png");
             waitFor("the Connect button is visible against black", () -> captureScreen(instrumentation.getUiAutomation(), screenshot));
+            waitFor("the emulator can reach the ordinary route fixture", () -> ordinaryRouteWorks(instrumentation.getUiAutomation()));
 
             boolean needsConsent = VpnService.prepare(context) != null;
             click(scenario);
@@ -75,7 +79,8 @@ public class VpnIntegrationTest {
             ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
             var routes = manager.getLinkProperties(manager.getActiveNetwork()).getRoutes();
             assertFalse("the local test should have no default route", routes.stream().anyMatch(RouteInfo::isDefaultRoute));
-            assertTrue("ordinary traffic still uses the underlying connection", probe("10.0.2.2", "outside-zen", 2000));
+            waitFor("a non-Zen process still reaches the ordinary route fixture",
+                    () -> ordinaryRouteWorks(instrumentation.getUiAutomation()));
             click(scenario);
             waitFor("Android removed the local VPN transport", () -> !activeVpn(context));
             waitForButton(scenario, "Connect");
@@ -92,6 +97,16 @@ public class VpnIntegrationTest {
             waitFor("Android removed the VPN transport", () -> !activeVpn(context));
             assertFalse("the fixture still recognized a tunnel source after disconnecting",
                     probe("198.51.100.80", "through-zen", 1000));
+        }
+    }
+
+    private static boolean ordinaryRouteWorks(UiAutomation automation) {
+        var connection = automation.executeShellCommand("toybox nc -w 2 10.0.2.2 18081");
+        try (var input = new BufferedReader(new InputStreamReader(
+                new ParcelFileDescriptor.AutoCloseInputStream(connection), StandardCharsets.US_ASCII))) {
+            return "outside-zen".equals(input.readLine());
+        } catch (IOException e) {
+            return false;
         }
     }
 
