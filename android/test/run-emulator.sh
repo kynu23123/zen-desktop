@@ -5,7 +5,10 @@ root="$RUNNER_TEMP/zen-android"
 emulator="$ANDROID_HOME/emulator/emulator"
 adb="$ANDROID_HOME/platform-tools/adb"
 image="system-images;android-35;google_apis;x86_64"
+export ANDROID_AVD_HOME="$root/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --name zen-ci --package "$image" --device pixel_2 --force
+test -f "$ANDROID_AVD_HOME/zen-ci.ini"
 "$emulator" -avd zen-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
     -accel on -cores 2 -memory 2048 >"$root/emulator.log" 2>&1 &
 emulator_pid=$!
